@@ -1,0 +1,2564 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#090909">
+<title>Snake</title>
+<style>
+:root { color-scheme: dark; --black:#090909; --white:#f2f0e9; --line:#30302e; --yellow:#f2d34f; --orange:#d97757; }
+@supports (color:oklch(90% .1 95)) {
+  :root { --black:oklch(14% 0 0); --white:oklch(95% .008 95); --yellow:oklch(87% .16 95); }
+}
+* { box-sizing:border-box; }
+html, body { width:100%; height:100%; margin:0; overflow:hidden; background:var(--black); }
+body { color:var(--white); font-family:Georgia,"Times New Roman",serif; overscroll-behavior:none; }
+canvas { position:fixed; inset:0; display:block; width:100%; height:100%; }
+#hud { position:fixed; display:flex; align-items:center; gap:28px; }
+#metrics { display:flex; align-items:baseline; gap:36px; margin-right:auto; }
+#hud-controls { display:flex; align-items:center; gap:24px; flex-shrink:0; margin-left:auto; }
+.metric { display:flex; align-items:baseline; gap:8px; white-space:nowrap; }
+.metric[hidden] { display:none; }
+.metric-label { font-size:13px; color:#9b9991; }
+.metric output { margin:0; font-size:clamp(26px,3.5vh,34px); line-height:1;
+  font-weight:normal; font-variant-numeric:lining-nums tabular-nums; letter-spacing:-.04em;
+  user-select:none; pointer-events:none; }
+#length-display .metric-label { font-size:16px; color:var(--white); }
+#length { color:var(--orange); font-size:clamp(44px,6.5vh,60px); transition:opacity .18s; }
+#best { color:var(--white); }
+#time { color:var(--white); }
+body[data-state="paused"] #length { opacity:.45; }
+body[data-state="respawning"] #length { opacity:.65; }
+body[data-state="over"] #length { text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:7px; }
+#length.pop { animation:length-pop .22s ease-out; }
+@keyframes length-pop { 50% { transform:translateY(-2px); } }
+#settings-button { display:grid; place-items:center; width:24px; height:24px; padding:2px; border:0;
+  background:transparent; color:#bdbbb3; cursor:pointer; }
+#settings-button:hover { color:var(--white); }
+#settings-button:focus-visible, #settings-close:focus-visible, #help-button:focus-visible, #help-close:focus-visible { outline:1px solid var(--white); outline-offset:5px; }
+.hud-actions { display:flex; align-items:center; gap:12px; flex-shrink:0; }
+#help-button { padding:4px 2px; border:0; background:transparent; color:#bdbbb3;
+  font:18px Georgia,"Times New Roman",serif; cursor:pointer; }
+#difficulty-control { width:172px; flex-shrink:0; }
+#difficulty-control.is-locked { opacity:.6; }
+#difficulty:disabled, #difficulty-labels button:disabled { cursor:default; }
+#difficulty-track { position:relative; height:20px; }
+#difficulty-track::before { content:""; position:absolute; left:5px; right:5px; top:9px; height:2px; background:#62625c; }
+#difficulty { position:relative; z-index:1; display:block; width:100%; height:20px; margin:0; padding:0; appearance:none;
+  background:transparent; cursor:pointer; touch-action:none; }
+#difficulty::-webkit-slider-runnable-track { height:2px; background:transparent; }
+#difficulty::-moz-range-track { height:2px; background:transparent; }
+#difficulty::-webkit-slider-thumb { appearance:none; width:10px; height:12px; margin-top:-5px;
+  border:0; border-radius:0; background:transparent; }
+#difficulty::-moz-range-thumb { width:10px; height:12px; border:0; border-radius:0; background:transparent; }
+#difficulty-thumb { position:absolute; left:50%; top:4px; width:10px; height:12px; background:var(--white);
+  transform:translateX(-50%); pointer-events:none; transition:left .18s ease-out,transform .18s ease-out; }
+#difficulty-control.is-dragging #difficulty-thumb { transition:none; }
+#difficulty:focus-visible { outline:1px solid #77766f; outline-offset:4px; }
+#difficulty-labels { display:flex; justify-content:space-between; margin-top:3px; }
+#difficulty-labels button { padding:0; border:0; background:transparent; color:#77766f;
+  font:12px Georgia,"Times New Roman",serif; cursor:pointer; }
+#difficulty-labels button.active { color:var(--white); }
+.settings-heading { display:flex; align-items:baseline; justify-content:space-between; }
+#settings-close, #help-close { padding:0 0 0 12px; border:0; background:transparent; color:#bdbbb3;
+  font:24px Georgia,"Times New Roman",serif; cursor:pointer; }
+.shortcuts { margin:24px 8px 0; padding-top:16px; border-top:1px solid var(--line); color:#9b9991;
+  font-size:12px; line-height:1.9; }
+.shortcuts p { margin:0; }
+.shortcuts kbd { display:inline-block; min-width:92px; color:#dedbd2; font:inherit; }
+.rules-copy { font-size:13px; line-height:1.6; color:#bdbbb3; }
+.rules-copy p { margin:0 0 10px; }
+.rules-table { width:100%; margin:18px 0 0; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+.rules-table th { color:#9b9991; font-weight:normal; }
+.rules-table th, .rules-table td { padding:9px 0; text-align:left; border-bottom:1px solid var(--line); }
+.rules-table th:not(:first-child), .rules-table td:not(:first-child) { text-align:right; }
+.table-unit { font-size:11px; color:#77766f; }
+@media (max-width:760px) {
+  #hud { flex-wrap:wrap; gap:12px 20px; }
+  #metrics { width:100%; gap:24px; justify-content:space-between; }
+  #hud-controls { gap:20px; }
+}
+@media (max-width:600px) {
+  .metric { gap:6px; } .metric-label { font-size:12px; }
+  .metric output { font-size:26px; } #length { font-size:44px; }
+}
+@media (max-width:360px) {
+  #metrics { gap:10px; } .metric { gap:4px; }
+  .metric-label { font-size:11px; } .metric output { font-size:22px; }
+  #length { font-size:40px; } #hud-controls { gap:10px; }
+  #difficulty-control { width:148px; } .hud-actions { gap:10px; }
+}
+dialog { position:fixed; inset:0; width:min(390px,calc(100vw - 40px)); padding:30px;
+  max-height:calc(100dvh - 40px); overflow-y:auto;
+  border:1px solid #77766f; background:#111110; color:var(--white); outline:0; }
+dialog::backdrop { background:rgba(0,0,0,.72); }
+dialog h1 { margin:0 0 26px; font-size:29px; font-weight:normal; }
+#help { width:min(680px,calc(100vw - 40px)); padding:28px 36px; }
+@media (min-width:600px) {
+  #help .shortcuts { display:grid; grid-template-columns:1fr 1fr; column-gap:24px; row-gap:3px; margin:20px 0 0; }
+}
+@media (max-width:599px) { #help { padding:26px; } }
+.setting { width:100%; display:flex; align-items:center; justify-content:space-between;
+  min-height:60px; padding:13px 8px; border:0; border-top:1px solid var(--line);
+  background:transparent; color:var(--white); font:18px Georgia,"Times New Roman",serif;
+  cursor:pointer; outline:0; text-align:left; border-radius:0; }
+.setting.selected { background:#222221; box-shadow:inset 2px 0 var(--white); }
+.setting output { font-size:15px; color:#bdbbb3; font-variant-numeric:tabular-nums; }
+#volume-track { height:2px; background:#3b3b37; margin:14px 8px 3px; }
+#volume-fill { height:100%; width:35%; background:var(--white); }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden;
+  clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+/* 1P / Multiplayer: one game is shown at a time. */
+body[data-players="2"] #game, body[data-players="2"] #hud { display:none; }
+body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2 { display:none; }
+.players-switch { display:flex; align-items:baseline; gap:8px; }
+.players-switch button, .hud-pill { padding:2px 0; border:0; background:transparent; color:#77766f;
+  font:14px Georgia,"Times New Roman",serif; cursor:pointer; white-space:nowrap; }
+.players-switch button:hover:not(:disabled), .hud-pill:hover:not(:disabled) { color:#bdbbb3; }
+.players-switch button.active, .hud-pill.active { color:var(--white); }
+.players-switch button.active { cursor:default; }
+.hud-pill.accent { color:var(--orange); }
+.players-switch button:disabled:not(.active), .hud-pill:disabled { opacity:.45; cursor:default; }
+.players-switch button:focus-visible, .hud-pill:focus-visible { outline:1px solid var(--white); outline-offset:4px; }
+.hud-sep { width:1px; height:12px; background:var(--line); flex-shrink:0; }
+/* Multiplayer HUD */
+#hud2 { position:fixed; display:flex; flex-direction:column; gap:6px; }
+.multi-top { display:flex; align-items:flex-end; justify-content:space-between; gap:18px; flex-wrap:wrap; }
+#multi-players { display:flex; align-items:flex-end; gap:14px 20px; flex-wrap:wrap; flex:1 1 auto; min-width:0; }
+.m-card { display:flex; align-items:baseline; gap:8px; white-space:nowrap; transition:opacity .18s; }
+.m-card.dim { opacity:.45; }
+.m-dot { width:8px; height:8px; border-radius:2px; flex-shrink:0; align-self:center; }
+.m-info { display:flex; flex-direction:column; gap:1px; }
+.m-head { display:flex; align-items:center; gap:6px; }
+.m-name { font-size:12px; color:#9b9991; }
+.m-tier { border:0; border-bottom:1px solid var(--line); background:transparent; color:var(--white);
+  padding:0 1px 1px; font:12px Georgia,"Times New Roman",serif; cursor:pointer; }
+.m-tier:hover:not(:disabled) { border-bottom-color:var(--white); }
+.m-tier:disabled { border-bottom-color:transparent; color:#9b9991; cursor:default; }
+.m-status { font-size:11px; color:#77766f; min-height:14px; }
+.m-len { font-size:clamp(30px,4.5vh,46px); line-height:1; font-weight:normal;
+  font-variant-numeric:lining-nums tabular-nums; letter-spacing:-.04em; user-select:none; }
+#clock { font-size:clamp(24px,3.2vh,32px); line-height:1; font-variant-numeric:lining-nums tabular-nums;
+  letter-spacing:-.04em; user-select:none; }
+#clock.ending { color:var(--orange); }
+#center { display:flex; flex-direction:column; align-items:flex-end; gap:5px; padding-bottom:2px; flex-shrink:0; }
+#actions { display:flex; align-items:center; gap:12px; }
+#multi-setup { display:flex; align-items:center; gap:14px; flex-wrap:wrap; font-size:13px; color:#9b9991; }
+#multi-setup[hidden] { display:none; }
+.setup-group { display:flex; align-items:baseline; gap:8px; }
+.setup-group button { border:0; background:transparent; color:#77766f; font:13px Georgia,"Times New Roman",serif; cursor:pointer; padding:1px 3px; }
+.setup-group button:hover:not(:disabled) { color:#dedbd2; }
+.setup-group button.active { color:var(--white); border-bottom:1px solid var(--white); cursor:default; }
+.setup-group button:disabled:not(.active) { opacity:.35; cursor:default; }
+.setup-count { min-width:1.4em; text-align:center; color:var(--white); font-variant-numeric:tabular-nums; }
+.setup-slider { width:88px; height:16px; margin:0; appearance:none; background:transparent; cursor:pointer; vertical-align:middle; }
+.setup-slider::-webkit-slider-runnable-track { height:2px; background:#62625c; }
+.setup-slider::-moz-range-track { height:2px; background:#62625c; }
+.setup-slider::-webkit-slider-thumb { appearance:none; width:8px; height:11px; margin-top:-4.5px; border:0; border-radius:0; background:var(--white); }
+.setup-slider::-moz-range-thumb { width:8px; height:11px; border:0; border-radius:0; background:var(--white); }
+.setup-slider:disabled { opacity:.45; cursor:default; }
+.clock-row { display:flex; align-items:baseline; gap:10px; }
+#multi-speed-readout { font-size:12px; color:#9b9991; font-variant-numeric:tabular-nums; user-select:none; }
+.setup-hint { font-size:11px; color:#62625c; }
+#settings-button2 { display:grid; place-items:center; width:22px; height:22px; padding:2px; border:0;
+  background:transparent; color:#bdbbb3; cursor:pointer; }
+#settings-button2:hover, #help-button2:hover { color:var(--white); }
+#help-button2 { padding:2px; border:0; background:transparent; color:#bdbbb3;
+  font:17px Georgia,"Times New Roman",serif; cursor:pointer; }
+#settings-button2:focus-visible, #settings-close2:focus-visible, #help-button2:focus-visible, #help-close2:focus-visible { outline:1px solid var(--white); outline-offset:5px; }
+#settings-close2, #help-close2 { padding:0 0 0 12px; border:0; background:transparent; color:#bdbbb3;
+  font:24px Georgia,"Times New Roman",serif; cursor:pointer; }
+#volume-track2 { height:2px; background:#3b3b37; margin:14px 8px 3px; }
+#volume-fill2 { height:100%; width:35%; background:var(--white); }
+#help2 { width:min(660px,calc(100vw - 40px)); padding:28px 36px; }
+#help2 .shortcuts { margin:20px 0 0; }
+@media (min-width:600px) { #help2 .shortcuts { display:grid; grid-template-columns:1fr 1fr; column-gap:24px; row-gap:3px; } }
+@media (max-width:599px) { #help2 { padding:26px; } }
+.rules-copy b { font-weight:normal; color:var(--white); }
+/* AI Lab drawer (non-blocking, dark serif matching dialogs) */
+#ai-lab { position:fixed; top:16px; right:16px; bottom:16px; width:min(340px,calc(100vw - 32px)); z-index:20;
+  display:flex; flex-direction:column; border:1px solid #484844; background:rgba(17,17,16,.96);
+  color:var(--white); padding:20px 22px; overflow-y:auto; backdrop-filter:blur(6px); }
+#ai-lab[hidden] { display:none; }
+.lab-head { display:flex; align-items:baseline; justify-content:space-between; margin-bottom:14px; }
+.lab-head h2 { margin:0; font-size:22px; font-weight:normal; }
+#lab-close { border:0; background:transparent; color:#bdbbb3; font:22px Georgia,"Times New Roman",serif; cursor:pointer; padding:0 0 0 12px; }
+#lab-close:hover { color:var(--white); }
+.lab-tabs { display:flex; gap:18px; border-bottom:1px solid var(--line); margin-bottom:16px; }
+.lab-tabs button { border:0; border-bottom:2px solid transparent; background:transparent; color:#77766f;
+  padding:6px 0 8px; margin-bottom:-1px; font:14px Georgia,"Times New Roman",serif; cursor:pointer; }
+.lab-tabs button.active { color:var(--white); border-bottom-color:var(--white); }
+.lab-section { margin-bottom:16px; }
+.lab-section h3 { margin:0 0 8px; font-size:12px; font-weight:normal; color:#9b9991; letter-spacing:.03em; text-transform:uppercase; }
+.lab-check { display:flex; align-items:center; justify-content:space-between; padding:6px 0; font-size:14px; color:#dedbd2; cursor:pointer; border-bottom:1px solid rgba(48,48,46,.55); }
+.lab-check input { accent-color:var(--orange); cursor:pointer; }
+.lab-table { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+.lab-table th { color:#9b9991; font-weight:normal; text-align:left; padding:5px 4px; border-bottom:1px solid var(--line); }
+.lab-table td { padding:6px 4px; border-bottom:1px solid rgba(48,48,46,.5); }
+.lab-table th:not(:first-child), .lab-table td:not(:first-child) { text-align:right; }
+.lab-kv { display:flex; justify-content:space-between; padding:5px 0; font-size:13px; border-bottom:1px solid rgba(48,48,46,.5); font-variant-numeric:tabular-nums; }
+.lab-kv span:first-child { color:#9b9991; }
+.lab-row { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+.lab-select { flex:1; background:#181817; color:var(--white); border:1px solid var(--line); padding:6px 8px;
+  font:13px Georgia,"Times New Roman",serif; }
+.lab-btn { border:1px solid #62625c; background:transparent; color:var(--white); padding:6px 12px;
+  font:13px Georgia,"Times New Roman",serif; cursor:pointer; }
+.lab-btn:hover:not(:disabled) { border-color:var(--white); }
+.lab-btn.primary { border-color:var(--orange); color:var(--orange); }
+.lab-btn:disabled { opacity:.45; cursor:default; }
+.lab-note { font-size:12px; color:#9b9991; line-height:1.5; margin:6px 0 0; }
+.lab-bar { height:2px; background:var(--line); margin:10px 0; overflow:hidden; }
+.lab-bar-fill { height:100%; width:0%; background:var(--orange); transition:width .1s; }
+@media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation:none!important; transition:none!important; } }
+</style>
+</head>
+<body data-state="ready" data-players="1">
+<script>
+// Which game opens: Snake.html#multi or #2p forces Multiplayer, otherwise the last one played.
+try {
+  const h = location.hash.toLowerCase();
+  const s = localStorage.getItem('snake-players-v1');
+  document.body.dataset.players = (h === '#2p' || h === '#multi') ? '2' : ((s === '2' || s === 'multi') ? '2' : '1');
+} catch (_) {}
+</script>
+<script src="./ai-engine.js"></script>
+<canvas id="game" aria-label="Snake game"></canvas>
+<div id="hud">
+  <div id="metrics">
+    <div id="best-display" class="metric">
+      <span class="metric-label">Best</span><output id="best" aria-label="Best length">—</output>
+    </div>
+    <div id="length-display" class="metric">
+      <span class="metric-label">Length</span><output id="length" aria-label="Length: 2">2</output>
+    </div>
+  </div>
+  <div id="hud-controls">
+    <div id="time-display" class="metric" hidden="">
+      <span class="metric-label">Time</span><output id="time" aria-label="Time remaining">5:00</output>
+    </div>
+    <div id="difficulty-control" title="">
+    <div id="difficulty-track">
+      <input id="difficulty" type="range" min="0" max="3" step="0.01" value="1" aria-label="Game mode" aria-valuetext="Normal">
+      <span id="difficulty-thumb" aria-hidden="true"></span>
+    </div>
+    <div id="difficulty-labels">
+      <button type="button" data-difficulty="0" aria-pressed="false">Easy</button>
+      <button type="button" data-difficulty="1" class="active" aria-pressed="true">Normal</button>
+      <button type="button" data-difficulty="2" aria-pressed="false">Hard</button>
+      <button type="button" data-difficulty="3" aria-pressed="false">Timed</button>
+    </div>
+    </div>
+    <div class="hud-actions">
+    <button id="ai-toggle-1p" class="hud-pill" type="button" aria-pressed="false" title="Toggle 1P Optimal AI (does not record personal Best)">AI</button>
+    <button id="speed-1p" class="hud-pill" type="button" hidden="" title="AI playback speed">1×</button>
+    <button id="reset-1p" class="hud-pill" type="button" hidden="" title="Reset to initial screen (R)">Reset</button>
+    <span class="hud-sep" aria-hidden="true"></span>
+    <div class="players-switch" role="group" aria-label="Mode"><button type="button" data-switch="1">1P</button><button type="button" data-switch="2">Multi</button></div>
+    <button id="lab-button1" class="hud-pill" type="button" title="AI Lab & Overlay (L)">Lab</button>
+    <button id="settings-button" type="button" aria-label="Settings" title="Settings">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9.8 3h4.4l.5 2.4 2 .9 2.1-1.3 2.2 3.8-1.7 1.7v2.4l1.7 1.7-2.2 3.8-2.1-1.3-2 .9-.5 2.4H9.8l-.5-2.4-2-.9-2.1 1.3L3 14.7l1.7-1.7v-2.4L3 8.9l2.2-3.8 2.1 1.3 2-.9L9.8 3Z"></path>
+        <circle cx="12" cy="12" r="3.1"></circle>
+      </svg>
+    </button>
+    <button id="help-button" type="button" aria-label="Game rules">?</button>
+    </div>
+  </div>
+</div>
+<span id="status" class="sr-only" role="status">Ready</span>
+<dialog id="settings" aria-labelledby="settings-title">
+  <div class="settings-heading"><h1 id="settings-title">Settings</h1><button id="settings-close" type="button" aria-label="Close settings">×</button></div>
+  <button class="setting selected" type="button" data-setting="music"><span>Music</span><output id="music-value">On</output></button>
+  <button class="setting" type="button" data-setting="sound"><span>Sound</span><output id="sound-value">On</output></button>
+  <button class="setting" type="button" data-setting="volume"><span>Volume</span><output id="volume-value">35%</output></button>
+  <div id="volume-track" aria-hidden="true"><div id="volume-fill" style="width: 35%;"></div></div>
+</dialog>
+<dialog id="help" aria-labelledby="help-title">
+  <div class="settings-heading"><h1 id="help-title">Rules</h1><button id="help-close" type="button" aria-label="Close rules">×</button></div>
+  <div class="rules-copy">
+    <p>Start at Length 2 with no obstacles. Each food adds 2. Mode locks during a run; R resets without starting. Best is saved per mode (personal runs only; AI runs never overwrite Best).</p>
+    <p>Speed rises in 1 cell/s increments with length. Starting speeds and caps are below. Collisions end the run, except in Timed.</p>
+    <p>Obstacle groups (1–3 cells) build up slowly, with scattered additions and removals. Counts then stay in range. Groups last at least 20 seconds, averaging about 1 minute; some remain for 3 minutes or longer.</p>
+    <p>Every obstacle cell spawns at least <span id="spawn-clearance">10</span> grid steps from the head (horizontal + vertical), avoiding food and your body.</p>
+    <p><b>1P AI.</b> Easy uses an exact Hamiltonian cycle with safe forward shortcuts. Normal, Hard and Timed use time-aware BFS with post-eat tail-reachability verification and articulation-free tail-chasing.</p>
+    <p>Timed: <span id="timed-minutes">5</span> minutes, using Hard's obstacle settings. Collisions keep your length; revive after 5 seconds. The outline appears 3 seconds before revival; a solid head with an arrow shows your direction. No pause: waiting, menus and switching windows all count toward the limit.</p>
+  </div>
+  <table class="rules-table" aria-label="Difficulty rules">
+    <thead><tr><th scope="col">Mode</th><th scope="col">Obstacles<br><span class="table-unit">groups</span></th><th scope="col">Start speed<br><span class="table-unit">cells/s</span></th><th scope="col">Max speed<br><span class="table-unit">cells/s</span></th><th scope="col">Length at<br>max speed</th></tr></thead>
+    <tbody id="rules-levels"></tbody>
+  </table>
+  <div class="shortcuts">
+    <p><kbd>Space / R</kbd>Start, pause (except Timed) / reset</p>
+    <p><kbd>Arrows / WASD</kbd>Move</p>
+    <p><kbd>V / L</kbd>AI overlay / AI Lab</p>
+    <p><kbd>F / Tab</kbd>Fullscreen / settings</p>
+    <p><kbd>M / − +</kbd>Music / volume</p>
+    <p><kbd>P</kbd>1P or Multiplayer</p>
+  </div>
+</dialog>
+<canvas id="game2" aria-label="Multiplayer snake game"></canvas>
+<div id="hud2">
+  <div class="multi-top">
+    <div id="multi-players"></div>
+    <div id="center">
+      <div class="clock-row"><output id="multi-speed-readout">10 c/s</output><output id="clock">3:00</output></div>
+      <div id="actions">
+        <button id="reset-multi" class="hud-pill" type="button" hidden="" title="Reset match to initial screen (R)">Reset</button>
+        <button id="speed-multi" class="hud-pill" type="button" hidden="" title="AI spectator speed">1×</button>
+        <div class="players-switch" role="group" aria-label="Mode"><button type="button" data-switch="1">1P</button><button type="button" data-switch="2">Multi</button></div>
+        <button id="lab-button2" class="hud-pill" type="button" title="AI Lab & Overlay (L)">Lab</button>
+        <button id="settings-button2" type="button" aria-label="Settings" title="Settings">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9.8 3h4.4l.5 2.4 2 .9 2.1-1.3 2.2 3.8-1.7 1.7v2.4l1.7 1.7-2.2 3.8-2.1-1.3-2 .9-.5 2.4H9.8l-.5-2.4-2-.9-2.1 1.3L3 14.7l1.7-1.7v-2.4L3 8.9l2.2-3.8 2.1 1.3 2-.9L9.8 3Z"></path>
+            <circle cx="12" cy="12" r="3.1"></circle>
+          </svg>
+        </button>
+        <button id="help-button2" type="button" aria-label="Game rules">?</button>
+      </div>
+    </div>
+  </div>
+  <div id="multi-setup">
+    <div class="setup-group" role="group" aria-label="Humans">
+      <span>Humans</span>
+      <button type="button" data-humans="0">0</button>
+      <button type="button" data-humans="1">1</button>
+      <button type="button" data-humans="2">2</button>
+    </div>
+    <span class="hud-sep" aria-hidden="true"></span>
+    <div class="setup-group" role="group" aria-label="AI count">
+      <span>AI</span>
+      <button id="ai-dec" type="button" aria-label="Decrease AI count">−</button>
+      <output id="ai-count" class="setup-count">1</output>
+      <button id="ai-inc" type="button" aria-label="Increase AI count">+</button>
+    </div>
+    <span class="hud-sep" aria-hidden="true"></span>
+    <div class="setup-group" role="group" aria-label="Obstacles">
+      <span>Obstacles</span>
+      <input id="multi-obs" class="setup-slider" type="range" min="0" max="40" step="1" value="0" aria-label="Obstacle groups">
+      <output id="multi-obs-val" class="setup-count">0</output>
+    </div>
+    <span class="setup-hint">Click an AI tier above to cycle</span>
+  </div>
+</div>
+<dialog id="settings2" aria-labelledby="settings-title2">
+  <div class="settings-heading"><h1 id="settings-title2">Settings</h1><button id="settings-close2" type="button" aria-label="Close settings">×</button></div>
+  <button class="setting selected" type="button" data-setting="music"><span>Music</span><output id="music-value2">On</output></button>
+  <button class="setting" type="button" data-setting="sound"><span>Sound</span><output id="sound-value2">On</output></button>
+  <button class="setting" type="button" data-setting="volume"><span>Volume</span><output id="volume-value2">35%</output></button>
+  <div id="volume-track2" aria-hidden="true"><div id="volume-fill2" style="width: 35%;"></div></div>
+</dialog>
+<dialog id="help2" aria-labelledby="help-title2">
+  <div class="settings-heading"><h1 id="help-title2">Rules</h1><button id="help-close2" type="button" aria-label="Close rules">×</button></div>
+  <div class="rules-copy">
+    <p><b>Players &amp; speed.</b> Between 2 and 12 snakes share one board: 0 to 2 human players (WASD and Arrow keys) plus 0 or more AI snakes (at least 2 total). All start at Length 2 and every food adds 2. Speed ramps steadily over the 3-minute match from 10 to 14 cells/s.</p>
+    <p><b>Obstacles.</b> Configurable from 0 (None) up to 40 groups (matching 1P Hard). Obstacle groups (1–3 cells) build up and rotate dynamically, always spawning at least 10 steps from every alive head.</p>
+    <p><b>AI tiers.</b> Four distinct levels: <b>Easy</b> (~200 ms reaction lag to cut-offs, loose target lock and overshoots), <b>Medium</b> (~100 ms cut-off lag, local nearest-food chase + small pocket filter), <b>Hard</b> (0 ms reflex, global BFS + flood-fill + head-on avoidance), and <b>Optimal</b> (multi-snake Voronoi + 2-food chaining + 2-ply clash Minimax + chamber cut-offs + invulnerability rush).</p>
+    <p><b>Winning.</b> A match lasts 3 minutes, after a 3-second countdown. When time is up the longest snake wins; tied top lengths are a draw. There is no pause: menus and switching windows count toward the limit.</p>
+    <p><b>Food.</b> Up to 4 foods in 2-snake matches (scaling up to 14 with more snakes). Food never disappears by itself, and the last one is replaced immediately.</p>
+    <p><b>Crashing.</b> Hitting a wall, obstacle, your own body or another snake costs 10 length (never below 2). You revive after 3 seconds as an outline and are protected for 2 seconds. Protected snakes pass through snakes and obstacles, while walls still kill. If two or more heads enter the same cell, all colliding snakes revive without losing length.</p>
+    <p><b>Controller.</b> Xbox controllers steer active Human slots (D-pad or left stick, A/Menu starts, View resets, LB/RB picks Human 1 or Human 2).</p>
+  </div>
+  <div class="shortcuts">
+    <p><kbd>Space / R</kbd>Start, play again / reset</p>
+    <p><kbd>WASD / Arrows</kbd>Human 1 / Human 2</p>
+    <p><kbd>V / L</kbd>AI overlay / AI Lab</p>
+    <p><kbd>Pad</kbd>D-pad / stick, A start, LB RB slot</p>
+    <p><kbd>F / Tab</kbd>Fullscreen / settings</p>
+    <p><kbd>M / − +</kbd>Music / volume</p>
+    <p><kbd>?</kbd>This panel</p>
+    <p><kbd>P</kbd>1P or Multiplayer</p>
+  </div>
+</dialog>
+<aside id="ai-lab" aria-label="AI Lab" hidden="">
+  <div class="lab-head">
+    <h2>AI Lab</h2>
+    <button id="lab-close" type="button" aria-label="Close AI Lab">×</button>
+  </div>
+  <div class="lab-tabs" role="tablist">
+    <button type="button" role="tab" data-lab-tab="inspect" class="active" aria-selected="true">Inspect</button>
+    <button type="button" role="tab" data-lab-tab="arena" aria-selected="false">Arena</button>
+  </div>
+  <div id="lab-panel-inspect">
+    <div class="lab-section">
+      <h3>Overlay</h3>
+      <label class="lab-check"><span>Show Overlay (V)</span><input type="checkbox" id="opt-overlay"></label>
+      <label class="lab-check"><span>Planned Paths</span><input type="checkbox" id="opt-path" checked=""></label>
+      <label class="lab-check"><span>Reachable / Voronoi Space</span><input type="checkbox" id="opt-space" checked=""></label>
+      <label class="lab-check"><span>Hamiltonian Cycle (1P Easy)</span><input type="checkbox" id="opt-cycle" checked=""></label>
+    </div>
+    <div class="lab-section">
+      <h3>Live Telemetry</h3>
+      <div id="lab-telemetry"><p class="lab-note">Enable AI in 1P or Multiplayer to inspect live decisions.</p></div>
+    </div>
+  </div>
+  <div id="lab-panel-arena" hidden="">
+    <div class="lab-section">
+      <h3>Headless Benchmark</h3>
+      <div class="lab-row">
+        <select id="arena-mode" class="lab-select" aria-label="Benchmark mode">
+          <option value="multi-current">Multiplayer: Current Roster</option>
+          <option value="multi-ladder">Multiplayer: 4-AI Ladder</option>
+          <option value="multi-opt-hard">Multiplayer: Optimal vs Hard</option>
+          <option value="multi-opt-med">Multiplayer: Optimal vs Medium</option>
+          <option value="1p-easy">1P Easy (Hamiltonian, 20×14)</option>
+          <option value="1p-normal">1P Normal (22 obs, 3500 steps)</option>
+          <option value="1p-hard">1P Hard (36 obs, 3500 steps)</option>
+        </select>
+      </div>
+      <div class="lab-row">
+        <select id="arena-runs" class="lab-select" aria-label="Match count">
+          <option value="5">5 runs</option>
+          <option value="10" selected="">10 runs</option>
+          <option value="20">20 runs</option>
+        </select>
+        <button id="arena-run" class="lab-btn primary" type="button">Run</button>
+        <button id="arena-stop" class="lab-btn" type="button" disabled="">Stop</button>
+      </div>
+      <div class="lab-bar"><div id="arena-bar" class="lab-bar-fill"></div></div>
+      <div id="arena-status" class="lab-note">Runs headless matches with exact game rules.</div>
+    </div>
+    <div id="arena-results"></div>
+  </div>
+</aside>
+<script>
+window.snakeLabState = {
+  overlay: { enabled: false, path: true, space: true, cycle: true },
+  telemetry1P: null,
+  telemetryMulti: null,
+  toggleOverlay() {
+    this.overlay.enabled = !this.overlay.enabled;
+    const cb = document.getElementById('opt-overlay');
+    if (cb) cb.checked = this.overlay.enabled;
+  },
+  toggleLab() {
+    const el = document.getElementById('ai-lab');
+    if (!el) return;
+    el.hidden = !el.hidden;
+  }
+};
+(function () {
+  'use strict';
+  const ME = '1', isActive = () => document.body.dataset.players !== '2';
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const aiToggleBtn = document.getElementById('ai-toggle-1p');
+  const speedBtn = document.getElementById('speed-1p');
+  const resetBtn1 = document.getElementById('reset-1p');
+  const labBtn1 = document.getElementById('lab-button1');
+  let ai1P = false, aiAssisted = false, aiSpeedIdx = 0;
+  const aiSpeeds = [1, 2, 5, 15];
+  let lastAI1P = null;
+  const lengthElement = document.getElementById('length');
+  const bestElement = document.getElementById('best');
+  const timeElement = document.getElementById('time');
+  const timeDisplay = document.getElementById('time-display');
+  const hud = document.getElementById('hud');
+  const difficultySlider = document.getElementById('difficulty');
+  const difficultyControl = document.getElementById('difficulty-control');
+  const difficultyThumb = document.getElementById('difficulty-thumb');
+  let difficultyDragging = false;
+  const difficultyLabels = Array.from(document.querySelectorAll('[data-difficulty]'));
+  const statusElement = document.getElementById('status');
+  const settings = document.getElementById('settings');
+  const help = document.getElementById('help');
+  const settingRows = Array.from(settings.querySelectorAll('.setting'));
+  const cellLimit = 18;
+  const obstacleClearance = 10;
+  const initialMargin = innerWidth < 600 ? 16 : 24;
+  const rows = Math.max(18, Math.floor(Math.min(660,innerHeight-94)/cellLimit));
+  const cols = Math.max(18, Math.floor(Math.min(1100,innerWidth-2*initialMargin)/cellLimit));
+  const directions = { ArrowUp:[0,-1], w:[0,-1], ArrowDown:[0,1], s:[0,1],
+    ArrowLeft:[-1,0], a:[-1,0], ArrowRight:[1,0], d:[1,0] };
+  const palette = { background:'#090909', board:'#0d0d0d', white:'#f2f0e9', yellow:'#f2d34f' };
+  let geometry = { x:0, y:0, cell:1, width:1, height:1 };
+  let snake, direction, turns, food, obstacles, state;
+  let prevTail = null, moved = false; // render-only: tail cell before the last step, and whether any step has run
+  let gameTime = 0, accumulator = 0, nextObstacle = 0, lastFrame = 0;
+  let obstacleTarget = 0;
+  let obstaclesEstablished = false;
+  let obstaclesChangedDuringGrowth = false;
+  const obstacleMeanLifetime = 60000, obstacleMinLifetime = 20000;
+  const timedMode = 3, timedMinutes = 5, timedDuration = timedMinutes*60*1000;
+  const timedInitialSpeed = 12, timedMaxSpeed = 14;
+  let timeRemaining = timedDuration;
+  const reviveDuration = 5000;
+  let reviveElapsed = 0, revivePlan = null, deathParticles = [], reviveFlash = 0;
+  let pausedPhase = 'running';
+  const reducedMotion = !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const activePlay = () => state==='running' || state==='respawning';
+  const canPause = () => difficulty!==timedMode;
+  const canChangeMode = () => state==='ready' || state==='over' || state==='won';
+  let selectedSetting = 0, resumeAfterSettings = false, previousSettingState = 'ready';
+  let resumeAfterHelp = false;
+  let lastEat = -1000, lengthTimer;
+  const preferences = { music:true, sound:true, volume:.35 };
+  try {
+    const stored = JSON.parse(localStorage.getItem('snake-audio-v1'));
+    if (stored && typeof stored === 'object') {
+      if (typeof stored.music === 'boolean') preferences.music = stored.music;
+      if (typeof stored.sound === 'boolean') preferences.sound = stored.sound;
+      if (typeof stored.volume === 'number' && Number.isFinite(stored.volume))
+        preferences.volume = Math.max(0, Math.min(1, stored.volume));
+    }
+  } catch (_) {}
+  const randomBetween = (a,b) => a + Math.random() * (b-a);
+  const sameCell = (a,b) => !!a && !!b && a.x === b.x && a.y === b.y;
+  const difficultyLevels = [
+    { name:'Easy', obstacleMin:0, obstacleMax:0, initialSpeed:7, maxSpeed:9 },
+    { name:'Normal', obstacleMin:20, obstacleMax:25, initialSpeed:8, maxSpeed:11 },
+    { name:'Hard', obstacleMin:35, obstacleMax:40, initialSpeed:10, maxSpeed:14 }
+  ];
+  const modeNames = difficultyLevels.map(level => level.name).concat('Timed');
+  const lastMode = modeNames.length-1;
+  const bestStorageKey = 'snake-best-length-v1';
+  const bestLengths = Object.fromEntries(modeNames.map(name => [name,0]));
+  try {
+    const stored=JSON.parse(localStorage.getItem(bestStorageKey));
+    if (stored && typeof stored==='object') {
+      for (const name of modeNames) {
+        if (Number.isSafeInteger(stored[name]) && stored[name]>=0) bestLengths[name]=stored[name];
+      }
+    }
+  } catch (_) {}
+  // Timed inherits Hard's obstacles, with its own speed range.
+  const levelForMode = index => index===timedMode ? {...difficultyLevels[2],initialSpeed:timedInitialSpeed,maxSpeed:timedMaxSpeed} : difficultyLevels[index];
+  const currentLevel = () => levelForMode(difficulty);
+  const obstacleShapes = [
+    [[[0,0]]],
+    [[[0,0],[1,0]], [[0,0],[0,1]]],
+    [[[0,0],[1,0],[2,0]], [[0,0],[0,1],[0,2]],
+      [[0,0],[1,0],[0,1]], [[0,0],[1,0],[1,1]],
+      [[0,0],[0,1],[1,1]], [[1,0],[0,1],[1,1]]]
+  ];
+  const baseSpeed = difficultyLevels[0].initialSpeed;
+  // One shared acceleration curve, independent of each mode's speed cap.
+  const speedMilestones = [{length:2,speed:baseSpeed},{length:40,speed:baseSpeed+4}];
+  let difficulty = 1;
+  try {
+    const stored = localStorage.getItem('snake-difficulty-v1');
+    const index = Number(stored);
+    if (stored !== null && Number.isInteger(index) && index >= 0 && index <= lastMode) difficulty = index;
+  } catch (_) {}
+  function speedAtLength(length) {
+    for (let i=1;i<speedMilestones.length;i++) {
+      const end=speedMilestones[i], start=speedMilestones[i-1];
+      if (length <= end.length) {
+        const progress=(length-start.length)/(end.length-start.length);
+        return Math.floor(start.speed+(end.speed-start.speed)*progress+1e-9);
+      }
+    }
+    const end=speedMilestones[speedMilestones.length-1], start=speedMilestones[speedMilestones.length-2];
+    return Math.floor(end.speed+(length-end.length)*(end.speed-start.speed)/(end.length-start.length)+1e-9);
+  }
+  function lengthAtMaxSpeed(cap,startingSpeed=baseSpeed) {
+    cap=baseSpeed+cap-startingSpeed;
+    if (cap<=baseSpeed) return 1;
+    for (let i=1;i<speedMilestones.length;i++) {
+      const end=speedMilestones[i], start=speedMilestones[i-1];
+      if (cap<=end.speed) return Math.ceil(start.length+(cap-start.speed)*(end.length-start.length)/(end.speed-start.speed)-1e-9);
+    }
+    const end=speedMilestones[speedMilestones.length-1], start=speedMilestones[speedMilestones.length-2];
+    return Math.ceil(end.length+(cap-end.speed)*(end.length-start.length)/(end.speed-start.speed)-1e-9);
+  }
+  function movementSpeed() {
+    const level=currentLevel();
+    return Math.min(level.maxSpeed,level.initialSpeed+speedAtLength(snake.length)-baseSpeed);
+  }
+  const speedInterval = () => 1000/movementSpeed();
+  const musicTempo = () => 88+64*(1-Math.exp(-(snake.length-1)/35));
+
+  class AudioEngine {
+    constructor() { this.context = null; this.active = false; this.notes = new Set(); this.beat = 0; this.tempo = 88; }
+    unlock() {
+      if (!this.context) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        try {
+          this.context = new AudioContextClass();
+          const c = this.context;
+          this.master = c.createGain();
+          this.musicBus = c.createGain();
+          this.effectsBus = c.createGain();
+          const filter = c.createBiquadFilter();
+          filter.type = 'lowpass'; filter.frequency.value = 1850; filter.Q.value = .5;
+          const compressor = c.createDynamicsCompressor();
+          compressor.threshold.value = -20; compressor.ratio.value = 3;
+          this.musicBus.connect(filter); filter.connect(this.master);
+          this.effectsBus.connect(this.master); this.master.connect(compressor); compressor.connect(c.destination);
+          this.master.gain.value = preferences.volume;
+          this.musicBus.gain.value = .8;
+          this.effectsBus.gain.value = .45;
+          this.nextBeat = c.currentTime + .12;
+          this.timer = setInterval(() => this.schedule(), 50);
+        } catch (_) { this.context = null; return; }
+      }
+      if (this.context.state === 'suspended') this.context.resume().then(() => this.sync()).catch(() => {});
+      this.sync();
+    }
+    sync() {
+      if (!this.context) return;
+      const shouldPlay = state === 'running' && preferences.music && preferences.volume > 0 && !document.hidden;
+      this.master.gain.setTargetAtTime(preferences.volume, this.context.currentTime, .035);
+      if (shouldPlay !== this.active) {
+        this.active = shouldPlay;
+        if (shouldPlay) this.nextBeat = this.context.currentTime + .09;
+        else this.stopMusicNotes();
+      }
+    }
+    stopMusicNotes() {
+      if (!this.context) return;
+      const now = this.context.currentTime;
+      for (const note of this.notes) {
+        if (!note.music) continue;
+        note.gain.gain.cancelScheduledValues(now);
+        note.gain.gain.setTargetAtTime(.0001, now, .02);
+        try { note.source.stop(now+.10); } catch (_) {}
+      }
+    }
+    resetMusic() {
+      this.stopMusicNotes(); this.beat=0; this.tempo=88;
+      if (this.context) this.nextBeat=this.context.currentTime+.12;
+    }
+    note(midi, start, duration, amplitude, type, music) {
+      if (!this.context) return;
+      const c = this.context, source = c.createOscillator(), gain = c.createGain();
+      source.type = type;
+      source.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+      gain.gain.setValueAtTime(.0001, start);
+      gain.gain.exponentialRampToValueAtTime(amplitude, start + Math.min(.035,duration / 4));
+      gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
+      source.connect(gain); gain.connect(music ? this.musicBus : this.effectsBus);
+      const entry = { source:source, gain:gain, music:music };
+      this.notes.add(entry);
+      source.onended = () => { source.disconnect(); gain.disconnect(); this.notes.delete(entry); };
+      source.start(start); source.stop(start + duration + .02);
+    }
+    schedule() {
+      if (!this.active || !this.context || this.context.state !== 'running') return;
+      if (this.nextBeat < this.context.currentTime - .1) this.nextBeat = this.context.currentTime + .06;
+      const chords = [[48,52,55],[45,48,52],[41,45,48],[43,47,50]];
+      const melody = [64,null,67,64,62,null,60,null,60,null,64,67,64,null,62,null,
+        60,null,64,65,64,null,60,null,62,null,67,64,62,null,60,null];
+      while (this.nextBeat < this.context.currentTime + .20) {
+        this.tempo += (musicTempo()-this.tempo)*.35;
+        const beatDuration = 60/this.tempo;
+        const index = this.beat % 32, chord = chords[Math.floor(index / 8)], time = this.nextBeat;
+        if (index % 4 === 0) for (const note of chord) this.note(note+12,time,beatDuration*3.6,.022,'sine',true);
+        if (index % 2 === 0) this.note(chord[0]-12,time,beatDuration*.70,.08,'triangle',true);
+        if (melody[index] !== null) this.note(melody[index],time,beatDuration*.82,.047,'triangle',true);
+        this.nextBeat += beatDuration; this.beat++;
+      }
+    }
+    eat() {
+      if (!this.context || !preferences.sound || !preferences.volume) return;
+      const t = this.context.currentTime;
+      this.note(72,t,.095,.11,'sine',false); this.note(76,t+.06,.13,.075,'sine',false);
+    }
+    end() {
+      if (!this.context || !preferences.sound || !preferences.volume) return;
+      const t = this.context.currentTime;
+      this.note(55,t,.23,.11,'triangle',false); this.note(48,t+.14,.35,.08,'sine',false);
+    }
+    revive() {
+      if (!this.context || !preferences.sound || !preferences.volume) return;
+      const t = this.context.currentTime;
+      [60,64,67].forEach((midi,index) => this.note(midi,t+index*.07,.18,.07,'sine',false));
+    }
+  }
+  const audio = new AudioEngine();
+
+  function setState(value) {
+    if (value==='paused' && !canPause()) return;
+    if (value==='paused' && activePlay()) pausedPhase=state;
+    state = value;
+    document.body.dataset.state = value;
+    statusElement.textContent = { ready:'Ready', running:'Playing', respawning:'Reviving', paused:'Paused', over:'Game over', won:'Complete' }[value];
+    if (value==='running') updateBest(true);
+    audio.sync();
+    renderDifficulty();
+    renderAI1P();
+  }
+  function updateLength(record=false) {
+    lengthElement.textContent = String(snake.length);
+    lengthElement.setAttribute('aria-label','Length: ' + snake.length);
+    updateBest(record);
+  }
+  function updateBest(record=false) {
+    const mode=modeNames[difficulty];
+    if (record && !aiAssisted && snake.length>bestLengths[mode]) {
+      bestLengths[mode]=snake.length;
+      try { localStorage.setItem(bestStorageKey,JSON.stringify(bestLengths)); } catch (_) {}
+    }
+    bestElement.textContent=bestLengths[mode] ? String(bestLengths[mode]) : '—';
+    bestElement.setAttribute('aria-label',mode+' best length: '+(bestLengths[mode] || 'none'));
+  }
+  function renderAI1P() {
+    aiToggleBtn.classList.toggle('accent', ai1P);
+    aiToggleBtn.setAttribute('aria-pressed', String(ai1P));
+    aiToggleBtn.textContent = ai1P ? 'AI · On' : 'AI';
+    speedBtn.hidden = !ai1P;
+    speedBtn.textContent = aiSpeeds[aiSpeedIdx] + '×';
+    resetBtn1.hidden = state === 'ready';
+  }
+  aiToggleBtn.addEventListener('click', () => {
+    aiToggleBtn.blur();
+    ai1P = !ai1P;
+    if (ai1P && activePlay()) aiAssisted = true;
+    renderAI1P();
+  });
+  speedBtn.addEventListener('click', () => {
+    speedBtn.blur();
+    aiSpeedIdx = (aiSpeedIdx + 1) % aiSpeeds.length;
+    renderAI1P();
+  });
+  resetBtn1.addEventListener('click', () => {
+    resetBtn1.blur();
+    if (settings.open) { resumeAfterSettings=false; closeSettings(); }
+    if (help.open) { resumeAfterHelp=false; closeHelp(); }
+    reset(false);
+  });
+  labBtn1.addEventListener('click', () => { labBtn1.blur(); window.snakeLabState.toggleLab(); });
+  function updateTimer() {
+    timeDisplay.hidden = difficulty!==timedMode;
+    const seconds = Math.ceil(timeRemaining/1000);
+    const display = Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+    if (timeElement.textContent!==display) {
+      timeElement.textContent = display;
+      timeElement.setAttribute('aria-label','Time remaining: '+display);
+    }
+    timeElement.classList.toggle('ending',seconds<=15);
+  }
+  function reset(start) {
+    const headX = Math.floor(cols*.34), headY = Math.floor(rows/2);
+    snake = [{ x:headX, y:headY }, { x:headX-1, y:headY }]; moved=false; prevTail={ ...snake[1] };
+    audio.resetMusic();
+    direction = [1,0]; turns = []; obstacles = [];
+    obstacleTarget = chooseObstacleTarget();
+    obstaclesEstablished = false;
+    obstaclesChangedDuringGrowth = false;
+    gameTime = 0; accumulator = 0; nextObstacle = 1000; lastEat = -1000;
+    timeRemaining = timedDuration;
+    reviveElapsed=0; revivePlan=null; deathParticles=[]; reviveFlash=0; pausedPhase='running';
+    aiAssisted = ai1P; lastAI1P = null; window.snakeLabState.telemetry1P = null;
+    food = { x:Math.min(cols-3,headX+9), y:headY };
+    updateLength(); updateTimer(); renderAI1P(); setState(start ? 'running' : 'ready');
+  }
+  function occupiedCells() { return snake.concat(obstacles.flatMap(obstacle => obstacle.cells)); }
+  function chooseObstacleTarget() {
+    const level = currentLevel();
+    const minimumTarget = Math.ceil((level.obstacleMin+level.obstacleMax)/2);
+    return Math.floor(randomBetween(minimumTarget,level.obstacleMax+1));
+  }
+  const obstacleSpawnInterval = () => obstacleTarget ? randomBetween(.8,1.2)*30000/obstacleTarget : Infinity;
+  const obstacleChangeInterval = () => randomBetween(.8,1.2)*obstacleMeanLifetime/(2*Math.max(1,obstacles.length));
+  function freeCells(minDistance, avoidFood) {
+    const cells = [], occupied = new Set(occupiedCells().map(p => p.x + ',' + p.y));
+    for (let y=0;y<rows;y++) for (let x=0;x<cols;x++) {
+      if (occupied.has(x + ',' + y) || (avoidFood && sameCell({x:x,y:y},food))) continue;
+      if (Math.abs(x-snake[0].x) + Math.abs(y-snake[0].y) < minDistance) continue;
+      cells.push({x:x,y:y});
+    }
+    return cells;
+  }
+  function chooseFood() {
+    const cells = freeCells(0,false);
+    if (cells.length) return cells[Math.floor(Math.random()*cells.length)];
+    // Obstacles can expire: this is a win whenever zero free cells remain and no obstacles are on the board.
+    if (!obstacles.length) { setState('won'); return null; }
+    return null;
+  }
+  function advanceObstacles() {
+    if (!obstacleTarget) return;
+    const expired=obstacles.findIndex(p => p.expires<=gameTime);
+    if (expired>=0) obstacles.splice(expired,1);
+    if (!food && state === 'running') food = chooseFood();
+    if (gameTime < nextObstacle) return;
+    const level=currentLevel();
+    const removable=obstacles.filter(obstacle => obstacle.expires===Infinity &&
+      gameTime-obstacle.born>=obstacleMinLifetime);
+    if (!obstaclesEstablished || obstacles.length<level.obstacleMin) {
+      nextObstacle=gameTime+obstacleSpawnInterval();
+      const removeDuringGrowth=!obstaclesEstablished && removable.length && obstacles.length>1 &&
+        (!obstaclesChangedDuringGrowth || Math.random()<.15);
+      if (removeDuringGrowth) {
+        removeObstacleGroup(removable);
+        obstaclesChangedDuringGrowth=true;
+      } else if (obstacles.length<obstacleTarget) addObstacleGroup();
+      if (obstacles.length>=obstacleTarget) {
+        obstaclesEstablished=true;
+        nextObstacle=gameTime+obstacleChangeInterval();
+      }
+      return;
+    }
+    // Two single-group events (a birth and a death) per average lifetime preserve the mean count.
+    nextObstacle=gameTime+obstacleChangeInterval();
+    const add=obstacles.length<level.obstacleMax &&
+      (obstacles.length<=level.obstacleMin || !removable.length || Math.random()<.5);
+    if (add) addObstacleGroup();
+    else if (obstacles.length>level.obstacleMin && removable.length) {
+      removeObstacleGroup(removable);
+    }
+  }
+  function removeObstacleGroup(groups) {
+    const obstacle=groups[Math.floor(Math.random()*groups.length)];
+    obstacle.expires=gameTime+350;
+  }
+  function addObstacleGroup() {
+    const cells=chooseObstacleCells();
+    if (cells) obstacles.push({cells,born:gameTime,expires:Infinity});
+  }
+  function chooseObstacleCells() {
+    const occupied = new Set(occupiedCells().map(p => p.x + ',' + p.y));
+    const options = obstacleShapes[Math.floor(Math.random()*obstacleShapes.length)];
+    const shape = options[Math.floor(Math.random()*options.length)];
+    for (let attempt=0;attempt<32;attempt++) {
+      const x = Math.floor(Math.random()*cols), y = Math.floor(Math.random()*rows);
+      const cells = shape.map(offset => ({ x:x+offset[0], y:y+offset[1] }));
+      if (cells.some(cell => cell.x >= cols || cell.y >= rows ||
+          occupied.has(cell.x + ',' + cell.y) || sameCell(cell,food) ||
+          Math.abs(cell.x-snake[0].x) + Math.abs(cell.y-snake[0].y) < obstacleClearance)) continue;
+      return cells;
+    }
+    const cells = freeCells(obstacleClearance,true);
+    return cells.length ? [cells[Math.floor(Math.random()*cells.length)]] : null;
+  }
+  function queueDirection(vector) {
+    const previous = turns.length ? turns[turns.length-1] : direction;
+    if (vector[0] === -previous[0] && vector[1] === -previous[1]) return;
+    if (vector[0] === previous[0] && vector[1] === previous[1]) return;
+    if (turns.length < 2) turns.push(vector);
+  }
+  // Picks a body for a (re)spawning snake. `blocked` is a Set of 'x,y' cells it must avoid.
+  // Short snakes may lie in a straight line; longer ones are folded into a compact, wall-hugging shape.
+  // Candidates are rejected unless the remaining free cells stay connected and the head has an open runway,
+  // so a respawn can neither split the board nor trap its own snake. Returns {body (head first), direction} or null.
+  function placeBody(cols, rows, length, blocked, tries=300) {
+    const key = (x,y) => x+','+y, dirs = [[1,0],[0,1],[-1,0],[0,-1]];
+    const free = [];
+    for (let y=0;y<rows;y++) for (let x=0;x<cols;x++) if (!blocked.has(key(x,y))) free.push({x,y});
+    if (free.length < length+1) return null;
+    const runwayLength = Math.max(1,Math.min(8,free.length-length));
+    const inside = (x,y) => x>=0 && x<cols && y>=0 && y<rows && !blocked.has(key(x,y));
+    // Free cells cut off from the head if `ordered` (head first) sets off along v; null when the runway is not open.
+    const evaluate = (ordered, v) => {
+      const used = new Set(ordered.map(c => key(c.x,c.y))), head = ordered[0];
+      const open = (x,y) => inside(x,y) && !used.has(key(x,y));
+      for (let d=1;d<=runwayLength;d++) if (!open(head.x+v[0]*d,head.y+v[1]*d)) return null;
+      const first = {x:head.x+v[0],y:head.y+v[1]}, seen = new Set([key(first.x,first.y)]), queue = [first];
+      for (let q=0;q<queue.length;q++) for (const d of dirs) {
+        const x = queue[q].x+d[0], y = queue[q].y+d[1];
+        if (open(x,y) && !seen.has(key(x,y))) { seen.add(key(x,y)); queue.push({x,y}); }
+      }
+      return free.length-length-queue.length;
+    };
+    let best = null;
+    const consider = (ordered, v) => {
+      const cost = evaluate(ordered,v);
+      if (cost === null) return false;
+      if (!best || cost < best.cost) best = {body:ordered,direction:v,cost};
+      return cost === 0;
+    };
+    const pickFree = () => free[Math.floor(Math.random()*free.length)];
+    if (length <= Math.floor(Math.min(cols,rows)/2)) {
+      for (let attempt=0;attempt<80;attempt++) {
+        const head = pickFree(), v = dirs[Math.floor(Math.random()*4)], body = [];
+        for (let i=0;i<length;i++) {
+          const x = head.x-v[0]*i, y = head.y-v[1]*i;
+          if (!inside(x,y)) break;
+          body.push({x,y});
+        }
+        if (body.length === length && consider(body,v)) return best;
+      }
+    }
+    for (let attempt=0;attempt<tries;attempt++) {
+      const start = pickFree(), body = [start], used = new Set([key(start.x,start.y)]);
+      const open = (x,y) => inside(x,y) && !used.has(key(x,y));
+      while (body.length < length) {
+        const tip = body[body.length-1];
+        const options = dirs.map(d => ({x:tip.x+d[0],y:tip.y+d[1]})).filter(c => open(c.x,c.y));
+        if (!options.length) break;
+        let pick = options[Math.floor(Math.random()*options.length)];
+        if (Math.random() > .2) {
+          // Prefer the neighbour with the fewest onward options: this hugs walls and keeps the body compact.
+          let fewest = 9;
+          for (const c of options.sort(() => Math.random()-.5)) {
+            const onward = dirs.filter(d => open(c.x+d[0],c.y+d[1])).length;
+            if (onward < fewest) { fewest = onward; pick = c; }
+          }
+        }
+        body.push(pick); used.add(key(pick.x,pick.y));
+      }
+      if (body.length < length) continue;
+      for (const ordered of [body.slice().reverse(), body]) {
+        const vectors = length>1 ? [[ordered[0].x-ordered[1].x,ordered[0].y-ordered[1].y]] : dirs;
+        for (const v of vectors) if (consider(ordered,v)) return best;
+      }
+    }
+    return best;
+  }
+  function planRevival() {
+    const length=snake.length;
+    const blocked=new Set(obstacles.flatMap(o => o.cells).map(p => p.x+','+p.y));
+    let best=placeBody(cols,rows,length,blocked);
+    // A nearly full board may admit no compact body; fall back to the first cells of a row-by-row path.
+    if (!best) {
+      const path=[];
+      for (let y=0;y<rows;y++) for (let i=0;i<cols;i++) path.push({x:y%2 ? cols-1-i : i,y});
+      const end=length-1, head=path[end], next=path[Math.min(end+1,path.length-1)];
+      best={body:path.slice(0,length).reverse(),direction:[next.x-head.x,next.y-head.y]};
+    }
+    const head=best.body[0], vector=best.direction;
+    const bodyCells=new Set(best.body.map(cell => cell.x+','+cell.y));
+    for (let d=1;d<=8;d++) bodyCells.add((head.x+vector[0]*d)+','+(head.y+vector[1]*d));
+    obstacles=obstacles.filter(o => !o.cells.some(cell => bodyCells.has(cell.x+','+cell.y) ||
+      Math.abs(cell.x-head.x)+Math.abs(cell.y-head.y)<obstacleClearance));
+    return {body:best.body,direction:vector};
+  }
+  function beginRevival() {
+    reviveElapsed=0; revivePlan=planRevival();
+    deathParticles=reducedMotion ? [] : snake.filter((_,index) => index%Math.max(1,Math.ceil(snake.length/80))===0)
+      .map(cell => ({cell:{...cell},dx:randomBetween(-1,1),dy:randomBetween(-1,1),size:randomBetween(.12,.25)}));
+    turns=[]; setState('respawning'); audio.end();
+  }
+  function finishRevival() {
+    snake=revivePlan.body; direction=revivePlan.direction; turns=[]; accumulator=0; moved=false; prevTail={ ...snake[snake.length-1] };
+    if (!food || snake.some(cell => sameCell(cell,food))) food=chooseFood();
+    revivePlan=null; deathParticles=[]; reviveFlash=reducedMotion ? 0 : 450;
+    updateLength(); setState('running'); audio.revive();
+  }
+  function step() {
+    if (ai1P && window.SnakeAI) {
+      aiAssisted = true;
+      const res = window.SnakeAI.choose1P({
+        cols, rows, snake, direction, food, obstacles,
+        difficulty, timedMode, timeRemaining
+      }, { overlay: window.snakeLabState.overlay.enabled });
+      direction = res.dir;
+      turns = [];
+      lastAI1P = res;
+      window.snakeLabState.telemetry1P = {
+        solver: difficulty === 0 ? 'Hamiltonian Shortcuts' : 'Time-Aware Tail-Safe',
+        intent: res.intent,
+        safeCount: res.debug ? res.debug.safeCount : 0,
+        latencyMs: res.latencyMs,
+        length: snake.length,
+        boardCells: cols * rows
+      };
+    } else if (turns.length) {
+      direction = turns.shift();
+    }
+    const head = { x:snake[0].x+direction[0], y:snake[0].y+direction[1] };
+    const eating = sameCell(head,food);
+    const body = eating ? snake : snake.slice(0,-1);
+    if (head.x < 0 || head.x >= cols || head.y < 0 || head.y >= rows ||
+        body.some(p => sameCell(p,head)) || obstacles.some(obstacle => obstacle.cells.some(p => sameCell(p,head)))) {
+      if (difficulty===timedMode) beginRevival();
+      else { setState('over'); audio.end(); }
+      return;
+    }
+    snake.unshift(head); moved=true;
+    if (eating) {
+      snake.push({ ...snake[snake.length-1] }); // growth of 2: head advance + one held tail cell
+      lastEat = gameTime; updateLength(true); audio.eat();
+      lengthElement.classList.remove('pop');
+      clearTimeout(lengthTimer);
+      void lengthElement.offsetWidth;
+      lengthElement.classList.add('pop');
+      lengthTimer = setTimeout(() => lengthElement.classList.remove('pop'),240);
+      food = chooseFood();
+      prevTail = { ...snake[snake.length-1] };
+    } else prevTail = snake.pop();
+  }
+  function resize() {
+    const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1,3);
+    canvas.width = Math.round(w*dpr); canvas.height = Math.round(h*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    const margin = w < 600 ? 16 : 24;
+    const header = Math.max(68,Math.min(80,h*.075),hud.offsetHeight+28);
+    const cell = Math.max(1,Math.floor(Math.min(cellLimit,(w-2*margin)/cols,(h-header-margin)/rows)));
+    const width = cell*cols, height = cell*rows;
+    geometry = { x:Math.floor((w-width)/2), y:Math.floor(header+(h-header-height)/2),
+      cell:cell, width:width, height:height };
+    hud.style.top = Math.max(12,geometry.y-Math.max(48,hud.offsetHeight+12)) + 'px';
+    hud.style.left = geometry.x + 'px';
+    hud.style.right = (w-geometry.x-width) + 'px';
+    draw();
+  }
+  function draw() {
+    const g = geometry, cell = g.cell, inset = Math.max(1,cell*.085);
+    ctx.globalAlpha = 1; ctx.fillStyle = palette.background; ctx.fillRect(0,0,innerWidth,innerHeight);
+    ctx.fillStyle = palette.board; ctx.fillRect(g.x,g.y,g.width,g.height);
+    ctx.lineWidth = 1; ctx.strokeStyle = '#272725';
+    ctx.strokeRect(g.x-.5,g.y-.5,g.width+1,g.height+1);
+    ctx.strokeStyle = 'rgba(255,255,255,.024)';
+    ctx.beginPath();
+    for (let x=1;x<cols;x++) { const px=g.x+x*cell+.5; ctx.moveTo(px,g.y); ctx.lineTo(px,g.y+g.height); }
+    for (let y=1;y<rows;y++) { const py=g.y+y*cell+.5; ctx.moveTo(g.x,py); ctx.lineTo(g.x+g.width,py); }
+    ctx.stroke();
+    if (ai1P && lastAI1P && window.SnakeAI && window.snakeLabState.overlay.enabled) {
+      window.SnakeAI.draw1POverlay(ctx, geometry, cols, rows, lastAI1P.debug, window.snakeLabState.overlay);
+    }
+    const reviving=state==='respawning' || (state==='paused' && pausedPhase==='respawning');
+    const dim = state === 'paused' ? .43 : (state === 'over' ? .58 : (reviving ? .3 : 1));
+    ctx.globalAlpha = dim;
+    for (const obstacle of obstacles) {
+      const fading = Math.min(1,(gameTime-obstacle.born)/200,(obstacle.expires-gameTime)/350);
+      ctx.globalAlpha = dim*Math.max(.1,fading);
+      ctx.strokeStyle = palette.white; ctx.lineWidth = Math.max(1,cell*.055);
+      for (const p of obstacle.cells) {
+        const x=g.x+p.x*cell+inset+1, y=g.y+p.y*cell+inset+1, s=cell-2*inset-2;
+        ctx.strokeRect(x,y,s,s);
+        ctx.beginPath(); ctx.moveTo(x+s*.25,y+s*.25); ctx.lineTo(x+s*.75,y+s*.75);
+        ctx.moveTo(x+s*.75,y+s*.25); ctx.lineTo(x+s*.25,y+s*.75); ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = dim;
+    if (food) {
+      const size=cell*.62, offset=(cell-size)/2;
+      ctx.fillStyle = palette.yellow;
+      ctx.fillRect(g.x+food.x*cell+offset,g.y+food.y*cell+offset,size,size);
+    }
+    // Logical state advances in whole cells; slide each segment from its previous cell to its current one.
+    const sliding = moved && (state==='running' || (state==='paused' && pausedPhase==='running'));
+    const t = sliding ? Math.min(1,accumulator/speedInterval()) : 1;
+    ctx.globalAlpha = reviving ? (reducedMotion ? 0 : Math.max(0,1-reviveElapsed/500)) :
+      dim*(reviveFlash ? Math.max(.25,1-reviveFlash/450) : 1);
+    // The body is one continuous line through the cell centres; only its two ends are trimmed to the sliding position.
+    const n=snake.length, pts=snake.concat([prevTail]), u0=1-t, u1=n-t;
+    const at = u => {
+      const k=Math.floor(u), f=u-k, a=pts[k], b=pts[Math.min(k+1,n)];
+      return { x:g.x+(a.x+(b.x-a.x)*f+.5)*cell, y:g.y+(a.y+(b.y-a.y)*f+.5)*cell };
+    };
+    const hp=at(u0), line=[hp];
+    for (let k=Math.floor(u0)+1;k<u1;k++) line.push({ x:g.x+(pts[k].x+.5)*cell, y:g.y+(pts[k].y+.5)*cell });
+    line.push(at(u1));
+    const size=Math.max(1,cell-2*inset);
+    ctx.strokeStyle=palette.white; ctx.lineWidth=size; ctx.lineJoin='round'; ctx.lineCap='round';
+    ctx.beginPath(); ctx.moveTo(line[0].x,line[0].y);
+    for (let k=1;k<line.length;k++) ctx.lineTo(line[k].x,line[k].y);
+    ctx.stroke();
+    ctx.fillStyle=palette.white; ctx.beginPath(); ctx.roundRect(hp.x-size/2,hp.y-size/2,size,size,size*.42); ctx.fill();
+    ctx.fillStyle=palette.board;
+    const eye=Math.max(1.5,cell*.075), along=cell*.20, across=cell*.19;
+    for (const sign of [-1,1]) {
+      const ex=hp.x+direction[0]*along+direction[1]*across*sign-eye/2;
+      const ey=hp.y+direction[1]*along+direction[0]*across*sign-eye/2;
+      ctx.fillRect(ex,ey,eye,eye);
+    }
+    if (reviving) {
+      const progress=Math.min(1,reviveElapsed/700);
+      ctx.fillStyle=palette.white;
+      for (const particle of deathParticles) {
+        const size=cell*particle.size;
+        ctx.globalAlpha=(1-progress)*.8;
+        ctx.fillRect(g.x+(particle.cell.x+.5)*cell+particle.dx*cell*2.8*progress-size/2,
+          g.y+(particle.cell.y+.5)*cell+particle.dy*cell*2.8*progress-size/2,size,size);
+      }
+      if (revivePlan && reviveElapsed>=reviveDuration-3000) {
+        ctx.globalAlpha=.4; ctx.strokeStyle=palette.white; ctx.lineWidth=1;
+        for (const p of revivePlan.body) ctx.strokeRect(g.x+p.x*cell+inset,g.y+p.y*cell+inset,cell-2*inset,cell-2*inset);
+        const head=revivePlan.body[0], vector=revivePlan.direction;
+        const cx=g.x+(head.x+.5)*cell, cy=g.y+(head.y+.5)*cell;
+        const along=cell*.23, across=cell*.18;
+        ctx.globalAlpha=.95; ctx.fillStyle=palette.white;
+        ctx.fillRect(g.x+head.x*cell+inset,g.y+head.y*cell+inset,cell-2*inset,cell-2*inset);
+        ctx.globalAlpha=1; ctx.strokeStyle=palette.board; ctx.lineWidth=Math.max(1.5,cell*.09);
+        ctx.beginPath();
+        ctx.moveTo(cx-vector[0]*along,cy-vector[1]*along);
+        ctx.lineTo(cx+vector[0]*along,cy+vector[1]*along);
+        ctx.moveTo(cx+vector[1]*across,cy-vector[0]*across);
+        ctx.lineTo(cx+vector[0]*along,cy+vector[1]*along);
+        ctx.lineTo(cx-vector[1]*across,cy+vector[0]*across);
+        ctx.stroke();
+      }
+      const seconds=Math.max(1,Math.ceil((reviveDuration-reviveElapsed)/1000));
+      const pulse=reducedMotion ? 1 : 1-(reviveElapsed%1000)/1000;
+      ctx.globalAlpha=.45+.35*pulse;
+      ctx.font='normal '+Math.round(Math.min(64,cell*3)*(1+.08*pulse))+'px Georgia,"Times New Roman",serif';
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText(String(seconds),g.x+g.width/2,g.y+g.height/2);
+    }
+    if (state === 'over') {
+      const p=snake[0], x=g.x+p.x*cell, y=g.y+p.y*cell;
+      ctx.globalAlpha = .9; ctx.strokeStyle = palette.white; ctx.lineWidth=1;
+      ctx.strokeRect(x-2,y-2,cell+4,cell+4);
+    } else if (state === 'won') {
+      ctx.globalAlpha = .95; ctx.fillStyle = palette.yellow;
+      ctx.font = 'normal '+Math.round(Math.min(40,cell*2.2))+'px Georgia,"Times New Roman",serif';
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText('Board Complete · ' + snake.length, g.x+g.width/2, g.y+g.height/2);
+    }
+    ctx.globalAlpha=1;
+  }
+  function frame(timestamp) {
+    if (!isActive()) { lastFrame=timestamp; requestAnimationFrame(frame); return; }
+    if (!lastFrame) lastFrame=timestamp;
+    const elapsed=Math.max(0,timestamp-lastFrame);
+    const delta=Math.min(elapsed,100);
+    lastFrame=timestamp;
+    if (activePlay()) {
+      const mult = ai1P ? aiSpeeds[aiSpeedIdx] : 1;
+      const simElapsed = elapsed * mult;
+      const simDelta = delta * mult;
+      if (difficulty===timedMode) {
+        timeRemaining=Math.max(0,timeRemaining-simElapsed);
+        updateTimer();
+        if (!timeRemaining) {
+          setState('over'); statusElement.textContent='Time up'; audio.end();
+        }
+      }
+      if (state==='respawning') {
+        reviveElapsed=Math.min(reviveDuration,reviveElapsed+simElapsed);
+        if (reviveElapsed>=reviveDuration) {
+          finishRevival(); draw(); requestAnimationFrame(frame); return;
+        }
+      }
+      if (state === 'running') {
+        reviveFlash=Math.max(0,reviveFlash-simDelta);
+        gameTime+=simDelta; advanceObstacles(); accumulator+=simDelta;
+        let stepBudget = mult > 1 ? Math.min(mult * 2, 24) : 4;
+        while (accumulator >= speedInterval() && state === 'running' && stepBudget-- > 0) {
+          accumulator-=speedInterval(); step();
+        }
+        if (stepBudget <= 0) accumulator = 0;
+      }
+    }
+    draw(); requestAnimationFrame(frame);
+  }
+  function savePreferences() {
+    try { localStorage.setItem('snake-audio-v1',JSON.stringify(preferences)); } catch (_) {}
+    renderSettings(); audio.sync();
+  }
+  function renderDifficulty(preservePosition=false) {
+    const locked=!canChangeMode();
+    difficultySlider.disabled=locked;
+    difficultyControl.classList.toggle('is-locked',locked);
+    difficultyControl.title=locked ? 'Mode locked until this run ends' : '';
+    renderSwitch(locked);
+    if (locked) {
+      preservePosition=false; difficultyDragging=false;
+      difficultyControl.classList.remove('is-dragging');
+      if (document.activeElement===difficultySlider) difficultySlider.blur();
+    }
+    if (!preservePosition) difficultySlider.value = String(difficulty);
+    const percent = Number(difficultySlider.value)/lastMode*100;
+    difficultyThumb.style.left = percent+'%';
+    difficultyThumb.style.transform = 'translateX(-'+percent+'%)';
+    difficultySlider.setAttribute('aria-valuetext',modeNames[difficulty]);
+    difficultyLabels.forEach((label,index) => {
+      label.disabled=locked;
+      label.classList.toggle('active',index===difficulty);
+      label.setAttribute('aria-pressed',String(index===difficulty));
+    });
+  }
+  function setDifficulty(index,preservePosition=false) {
+    if (!canChangeMode()) { renderDifficulty(); return; }
+    if (!Number.isInteger(index) || index < 0 || index > lastMode) return;
+    if (index===difficulty) { renderDifficulty(preservePosition); return; }
+    const position=difficultySlider.value;
+    difficulty = index;
+    reset(false);
+    if (preservePosition) difficultySlider.value=position;
+    try { localStorage.setItem('snake-difficulty-v1',String(difficulty)); } catch (_) {}
+    renderDifficulty(preservePosition); resize();
+  }
+  function finishDifficultyDrag() {
+    difficultyDragging = false;
+    difficultyControl.classList.remove('is-dragging');
+    renderDifficulty(); difficultySlider.blur();
+  }
+  difficultySlider.addEventListener('pointerdown',() => {
+    if (!canChangeMode()) return;
+    difficultyDragging = true;
+    difficultyControl.classList.add('is-dragging');
+  });
+  difficultySlider.addEventListener('input',() => setDifficulty(Math.round(Number(difficultySlider.value)),true));
+  difficultySlider.addEventListener('pointerup',finishDifficultyDrag);
+  difficultySlider.addEventListener('pointercancel',finishDifficultyDrag);
+  difficultySlider.addEventListener('change',() => { if (!difficultyDragging) renderDifficulty(); });
+  difficultyLabels.forEach((label,index) => label.addEventListener('click',() => { label.blur(); setDifficulty(index); }));
+  function renderSettings() {
+    document.getElementById('music-value').textContent = preferences.music ? 'On' : 'Off';
+    document.getElementById('sound-value').textContent = preferences.sound ? 'On' : 'Off';
+    const percent=Math.round(preferences.volume*100);
+    document.getElementById('volume-value').textContent=percent+'%';
+    document.getElementById('volume-fill').style.width=percent+'%';
+    settingRows.forEach((row,index) => row.classList.toggle('selected',index===selectedSetting));
+  }
+  function selectSetting(index) {
+    selectedSetting=(index+settingRows.length)%settingRows.length;
+    renderSettings(); settingRows[selectedSetting].focus({preventScroll:true});
+  }
+  function changeSetting(amount) {
+    if (selectedSetting===0) preferences.music=!preferences.music;
+    if (selectedSetting===1) preferences.sound=!preferences.sound;
+    if (selectedSetting===2) preferences.volume=Math.max(0,Math.min(1,Math.round((preferences.volume+amount*.05)*100)/100));
+    savePreferences();
+  }
+  function openSettings() {
+    if (settings.open) return;
+    previousSettingState=state; resumeAfterSettings=canPause() && (activePlay() || (help.open && resumeAfterHelp));
+    if (help.open) { resumeAfterHelp=false; help.close(); }
+    if (activePlay() && canPause()) setState('paused');
+    selectedSetting=0; settings.showModal(); selectSetting(0);
+  }
+  function closeSettings() { settings.close(); }
+  document.getElementById('settings-button').addEventListener('click',openSettings);
+  document.getElementById('settings-close').addEventListener('click',closeSettings);
+  function openHelp() {
+    if (help.open) return;
+    resumeAfterHelp=canPause() && (activePlay() || (settings.open && resumeAfterSettings));
+    if (settings.open) { resumeAfterSettings=false; settings.close(); }
+    if (activePlay() && canPause()) setState('paused');
+    help.showModal(); document.getElementById('help-close').focus({preventScroll:true});
+  }
+  function closeHelp() { help.close(); }
+  document.getElementById('help-button').addEventListener('click',openHelp);
+  document.getElementById('help-close').addEventListener('click',closeHelp);
+  help.addEventListener('close',() => {
+    if (resumeAfterHelp && !document.hidden && document.hasFocus() && state==='paused') setState(pausedPhase);
+    resumeAfterHelp=false;
+  });
+  help.addEventListener('cancel',() => { resumeAfterHelp=false; });
+  settings.addEventListener('close',() => {
+    if (resumeAfterSettings && !document.hidden && document.hasFocus() && state==='paused') setState(pausedPhase);
+    resumeAfterSettings=false;
+  });
+  settings.addEventListener('cancel',() => { resumeAfterSettings=false; });
+  settingRows.forEach((row,index) => row.addEventListener('click',() => { selectSetting(index); changeSetting(1); }));
+  function autoPause() {
+    if (!isActive()) return;
+    if (difficultyDragging) finishDifficultyDrag();
+    resumeAfterSettings=false; resumeAfterHelp=false;
+    if (activePlay() && canPause()) setState('paused');
+    audio.sync();
+  }
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+      else if (document.documentElement.webkitRequestFullscreen) document.documentElement.webkitRequestFullscreen();
+    } catch (_) {}
+  }
+  document.addEventListener('keydown',event => {
+    if (!isActive() || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === 'Escape' && !settings.open && !help.open && !document.getElementById('ai-lab').hidden) {
+      document.getElementById('ai-lab').hidden = true; return;
+    }
+    if (event.target && event.target.closest && event.target.closest('#ai-lab') && /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
+    const key=event.key.length===1 ? event.key.toLowerCase() : event.key;
+    // Stop here so the multiplayer handler, active once we switch, does not see the same key press.
+    if (key==='p') { event.preventDefault(); event.stopPropagation(); if (!event.repeat && !settings.open && !help.open) window.switchPlayers(2); return; }
+    if (!settings.open && !help.open && !difficultySlider.disabled && event.target===difficultySlider && state==='ready') {
+      if (['Home','End','Escape'].includes(key)) {
+        event.preventDefault();
+        if (key==='Escape') difficultySlider.blur();
+        else if (key==='Home') setDifficulty(0);
+        else if (key==='End') setDifficulty(lastMode);
+        return;
+      }
+    }
+    const known=Object.prototype.hasOwnProperty.call(directions,key) || [' ','r','f','Tab','m','-','_','+','=','?','v','l'].includes(key);
+    if (!known && !((settings.open || help.open) && ['Enter','Escape'].includes(key))) return;
+    event.preventDefault();
+    if (key==='v') { if (!event.repeat) window.snakeLabState.toggleOverlay(); return; }
+    if (key==='l') { if (!event.repeat) window.snakeLabState.toggleLab(); return; }
+    if (key==='f') { if (!event.repeat) toggleFullscreen(); return; }
+    if (key==='Tab') { if (!event.repeat) { if (settings.open) closeSettings(); else openSettings(); } return; }
+    if (key==='?') { if (!event.repeat) { if (help.open) closeHelp(); else openHelp(); } return; }
+    if (key==='m') { if (!event.repeat) { preferences.music=!preferences.music; savePreferences(); } return; }
+    if (['-','_','+','='].includes(key)) {
+      preferences.volume=Math.max(0,Math.min(1,Math.round((preferences.volume+(key==='-' || key==='_' ? -.05 : .05))*100)/100));
+      savePreferences(); return;
+    }
+    if (key===' ' && !event.repeat) {
+      if (settings.open) { resumeAfterSettings=false; closeSettings(); }
+      if (help.open) { resumeAfterHelp=false; closeHelp(); }
+      audio.unlock();
+      if (state==='ready' || state==='over' || state==='won') reset(true);
+      else if (canPause()) setState(activePlay() ? 'paused' : pausedPhase);
+      return;
+    }
+    if (key==='r' && !event.repeat) {
+      if (settings.open) { resumeAfterSettings=false; closeSettings(); }
+      if (help.open) { resumeAfterHelp=false; closeHelp(); }
+      reset(false); return;
+    }
+    if (help.open) {
+      if (key==='Escape' || key==='Enter') closeHelp();
+      return;
+    }
+    if (settings.open) {
+      if (key==='Enter' && event.target && event.target.id==='settings-close') closeSettings();
+      else if (key==='ArrowUp' || key==='w') selectSetting(selectedSetting-1);
+      else if (key==='ArrowDown' || key==='s') selectSetting(selectedSetting+1);
+      else if (key==='ArrowLeft' || key==='a') changeSetting(-1);
+      else if (['ArrowRight','d','Enter'].includes(key) && !event.repeat) changeSetting(1);
+      else if (key==='Escape') closeSettings();
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(directions,key)) {
+      if (document.activeElement === difficultySlider) difficultySlider.blur();
+      if (state==='ready') { audio.unlock(); setState('running'); }
+      if (state==='running' && !ai1P && !event.repeat) queueDirection(directions[key]);
+    }
+  },true);
+  window.addEventListener('blur',autoPause);
+  document.addEventListener('visibilitychange',() => { if (document.hidden) autoPause(); else audio.sync(); });
+  window.addEventListener('resize',resize);
+  document.addEventListener('fullscreenchange',resize);
+  document.getElementById('spawn-clearance').textContent = String(obstacleClearance);
+  document.getElementById('timed-minutes').textContent = String(timedMinutes);
+  document.getElementById('rules-levels').innerHTML = modeNames.map((name,index) => {
+    const level = levelForMode(index);
+    const count=level.obstacleMax ? level.obstacleMin+'–'+level.obstacleMax : 'None';
+    return '<tr><td>'+name+'</td><td>'+count+'</td><td>'+level.initialSpeed+'</td><td>'+level.maxSpeed+'</td><td>'+lengthAtMaxSpeed(level.maxSpeed,level.initialSpeed)+'</td></tr>';
+  }).join('');
+
+  // 1P / 2P switch: both games live in this file; body[data-players] says which one is shown.
+  const switchButtons = Array.from(hud.querySelectorAll('[data-switch]'));
+  switchButtons.forEach(b => b.addEventListener('click', () => { b.blur(); window.switchPlayers(Number(b.dataset.switch)); }));
+  let switchLocked = null;
+  function renderSwitch(locked) {
+    if (locked === switchLocked) return;
+    switchLocked = locked;
+    switchButtons.forEach(b => {
+      const own = b.dataset.switch === ME;
+      b.classList.toggle('active', own); b.setAttribute('aria-pressed', String(own));
+      b.disabled = !own && locked;
+      b.title = !own && locked ? 'Finish or reset this game first' : '';
+    });
+  }
+  function reloadPreferences() {
+    try { Object.assign(preferences, JSON.parse(localStorage.getItem('snake-audio-v1')) || {}); } catch (_) {}
+    renderSettings(); audio.sync();
+  }
+  (window.snakeModes = window.snakeModes || {})[1] = {
+    canLeave: canChangeMode,
+    activate() { reloadPreferences(); switchLocked = null; renderDifficulty(); resize(); },
+    deactivate() { audio.sync(); }
+  };
+  reset(false); renderSettings(); renderDifficulty(); resize(); requestAnimationFrame(frame);
+})();
+(function () {
+  'use strict';
+  const ME = '2', isActive = () => document.body.dataset.players === '2';
+  const canvas = document.getElementById('game2'), ctx = canvas.getContext('2d'), hud = document.getElementById('hud2');
+  const clockEl = document.getElementById('clock');
+  const speedReadoutEl = document.getElementById('multi-speed-readout');
+  const multiPlayersEl = document.getElementById('multi-players');
+  const setupEl = document.getElementById('multi-setup');
+  const humanBtns = Array.from(setupEl.querySelectorAll('[data-humans]'));
+  const aiDecBtn = document.getElementById('ai-dec');
+  const aiIncBtn = document.getElementById('ai-inc');
+  const aiCountEl = document.getElementById('ai-count');
+  const obsSlider = document.getElementById('multi-obs');
+  const obsValEl = document.getElementById('multi-obs-val');
+  const resetBtn2 = document.getElementById('reset-multi');
+  const speedBtn = document.getElementById('speed-multi');
+  const labBtn2 = document.getElementById('lab-button2');
+
+  const cellLimit = 18, initialMargin = innerWidth < 600 ? 16 : 24;
+  const cols = Math.max(18, Math.floor(Math.min(1100,innerWidth-2*initialMargin)/cellLimit));
+  const rows = Math.max(18, Math.floor(Math.min(660,innerHeight-94)/cellLimit));
+  const palette = { background:'#090909', board:'#0d0d0d', white:'#f2f0e9', yellow:'#f2d34f', orange:'#d97757' };
+  const MAX_SNAKES = 12, MAX_OBS = 40;
+  const COLORS = [
+    '#f2f0e9', '#d97757', '#7aa6c2', '#8fb573', '#c98bb9', '#d4b26a',
+    '#6fb8ad', '#d16c78', '#9c96d4', '#b5a886', '#7294cf', '#a6c48a'
+  ];
+  const AI_TIERS = ['easy', 'medium', 'hard', 'optimal'];
+  const TIER_LABEL = { easy:'Easy', medium:'Medium', hard:'Hard', optimal:'Optimal' };
+  const CONFIG_STORAGE = 'snake-multi-config-v1';
+  const START_SPEED = 10, MAX_SPEED = 14;
+  const GAME_MS = 180000, COUNTDOWN_MS = 3000, RESPAWN_MS = 3000, INVULN_MS = 2000;
+  const START_LENGTH = 2, GROWTH = 2, PENALTY = 10, FOOD_DELAY = [2000,5000];
+  const OBSTACLE_CLEARANCE = 10, OBSTACLE_MIN_LIFE = 20000, OBSTACLE_MEAN_LIFE = 60000;
+  const obstacleShapes = [
+    [[[0,0]]],
+    [[[0,0],[1,0]], [[0,0],[0,1]]],
+    [[[0,0],[1,0],[2,0]], [[0,0],[0,1],[0,2]],
+      [[0,0],[1,0],[0,1]], [[0,0],[1,0],[1,1]],
+      [[0,0],[0,1],[1,1]], [[1,0],[0,1],[1,1]]]
+  ];
+  const vectors = { up:[0,-1], down:[0,1], left:[-1,0], right:[1,0] };
+  const wasdMap = { KeyW:'up', KeyA:'left', KeyS:'down', KeyD:'right' };
+  const arrowMap = { ArrowUp:'up', ArrowLeft:'left', ArrowDown:'down', ArrowRight:'right' };
+  const sameCell = (a,b) => a.x===b.x && a.y===b.y;
+  const cellKey = (x,y) => x+','+y;
+  const randomBetween = (a,b) => a + Math.random() * (b - a);
+
+  const isHumanRole = r => r === 'human-wasd' || r === 'human-arrows';
+  const roleLabel = r => r === 'human-wasd' ? (humanCount === 1 ? 'WASD / Arrows' : 'WASD') : (r === 'human-arrows' ? 'Arrows' : ('AI · ' + (TIER_LABEL[r] || 'Optimal')));
+  const playerShortName = i => isHumanRole(roster[i]) ? ('P' + (i + 1)) : ('AI ' + (i - humanCount + 1));
+  const playerFullName = i => isHumanRole(roster[i]) ? ('Player ' + (i + 1)) : ('AI ' + (i - humanCount + 1) + ' (' + (TIER_LABEL[roster[i]] || 'Optimal') + ')');
+
+  let humanCount = 1;
+  let aiTiers = ['optimal'];
+  let obstacleCount = 0;
+  try {
+    const saved = JSON.parse(localStorage.getItem(CONFIG_STORAGE));
+    if (saved && Number.isInteger(saved.humans) && saved.humans >= 0 && saved.humans <= 2 && Array.isArray(saved.aiTiers)) {
+      const cleanTiers = saved.aiTiers.filter(t => AI_TIERS.includes(t)).slice(0, MAX_SNAKES - saved.humans);
+      if (saved.humans + cleanTiers.length >= 2) {
+        humanCount = saved.humans;
+        aiTiers = cleanTiers;
+      }
+      if (Number.isInteger(saved.obstacles) && saved.obstacles >= 0 && saved.obstacles <= MAX_OBS) {
+        obstacleCount = saved.obstacles;
+      }
+    }
+  } catch (_) {}
+
+  let roster = [];
+  function syncRoster() {
+    const minAI = Math.max(0, 2 - humanCount);
+    const maxAI = MAX_SNAKES - humanCount;
+    while (aiTiers.length < minAI) aiTiers.push(AI_TIERS[(aiTiers.length + 3) % 4]);
+    if (aiTiers.length > maxAI) aiTiers.length = maxAI;
+    roster = [];
+    if (humanCount >= 1) roster.push('human-wasd');
+    if (humanCount >= 2) roster.push('human-arrows');
+    for (const t of aiTiers) roster.push(t);
+  }
+  function saveConfig() {
+    try { localStorage.setItem(CONFIG_STORAGE, JSON.stringify({ humans: humanCount, aiTiers, obstacles: obstacleCount })); } catch (_) {}
+  }
+  syncRoster();
+
+  const aiSpeeds = [1, 2, 5, 15];
+  let multiSpeedIdx = 0;
+  const allAI = () => roster.every(r => !isHumanRole(r));
+  let lastAIDebugs = [], lastBoardVoronoi = null;
+
+  function placeBody(cols, rows, length, blocked, tries=300) {
+    const key = (x,y) => x+','+y, dirs = [[1,0],[0,1],[-1,0],[0,-1]];
+    const free = [];
+    for (let y=0;y<rows;y++) for (let x=0;x<cols;x++) if (!blocked.has(key(x,y))) free.push({x,y});
+    if (free.length < length+1) return null;
+    const runwayLength = Math.max(1,Math.min(8,free.length-length));
+    const inside = (x,y) => x>=0 && x<cols && y>=0 && y<rows && !blocked.has(key(x,y));
+    const evaluate = (ordered, v) => {
+      const used = new Set(ordered.map(c => key(c.x,c.y))), head = ordered[0];
+      const open = (x,y) => inside(x,y) && !used.has(key(x,y));
+      for (let d=1;d<=runwayLength;d++) if (!open(head.x+v[0]*d,head.y+v[1]*d)) return null;
+      const first = {x:head.x+v[0],y:head.y+v[1]}, seen = new Set([key(first.x,first.y)]), queue = [first];
+      for (let q=0;q<queue.length;q++) for (const d of dirs) {
+        const x = queue[q].x+d[0], y = queue[q].y+d[1];
+        if (open(x,y) && !seen.has(key(x,y))) { seen.add(key(x,y)); queue.push({x,y}); }
+      }
+      return free.length-length-queue.length;
+    };
+    let best = null;
+    const consider = (ordered, v) => {
+      const cost = evaluate(ordered,v);
+      if (cost === null) return false;
+      if (!best || cost < best.cost) best = {body:ordered,direction:v,cost};
+      return cost === 0;
+    };
+    const pickFree = () => free[Math.floor(Math.random()*free.length)];
+    if (length <= Math.floor(Math.min(cols,rows)/2)) {
+      for (let attempt=0;attempt<80;attempt++) {
+        const head = pickFree(), v = dirs[Math.floor(Math.random()*4)], body = [];
+        for (let i=0;i<length;i++) {
+          const x = head.x-v[0]*i, y = head.y-v[1]*i;
+          if (!inside(x,y)) break;
+          body.push({x,y});
+        }
+        if (body.length === length && consider(body,v)) return best;
+      }
+    }
+    for (let attempt=0;attempt<tries;attempt++) {
+      const start = pickFree(), body = [start], used = new Set([key(start.x,start.y)]);
+      const open = (x,y) => inside(x,y) && !used.has(key(x,y));
+      while (body.length < length) {
+        const tip = body[body.length-1];
+        const options = dirs.map(d => ({x:tip.x+d[0],y:tip.y+d[1]})).filter(c => open(c.x,c.y));
+        if (!options.length) break;
+        let pick = options[Math.floor(Math.random()*options.length)];
+        if (Math.random() > .2) {
+          let fewest = 9;
+          for (const c of options.sort(() => Math.random()-.5)) {
+            const onward = dirs.filter(d => open(c.x+d[0],c.y+d[1])).length;
+            if (onward < fewest) { fewest = onward; pick = c; }
+          }
+        }
+        body.push(pick); used.add(key(pick.x,pick.y));
+      }
+      if (body.length < length) continue;
+      for (const ordered of [body.slice().reverse(), body]) {
+        const vectors = length>1 ? [[ordered[0].x-ordered[1].x,ordered[0].y-ordered[1].y]] : dirs;
+        for (const v of vectors) if (consider(ordered,v)) return best;
+      }
+    }
+    return best;
+  }
+
+  let players = [], foods = [], obstacles = [], state = 'ready', timeLeft = GAME_MS, countdownLeft = COUNTDOWN_MS;
+  let lastCountSecond = 0, accumulator = 0, lastFrame = 0, resultText = '', winnerColor = palette.white, geometry;
+  let nextFoodIn = 0, matchTime = 0, nextObstacle = 1000, obstaclesEstablished = false, obstaclesChangedDuringGrowth = false;
+  let uiCards = [];
+
+  // Speed ramps steadily from 10 to 14 cells/s across the 3-minute match (like 1P Timed/Hard cap)
+  const currentSpeed = () => Math.min(MAX_SPEED, START_SPEED + Math.floor(((GAME_MS - timeLeft) / GAME_MS) * (MAX_SPEED - START_SPEED + 1)));
+  const stepInterval = () => 1000 / currentSpeed();
+
+  const preferences = { music:true, sound:true, volume:.35 };
+  try {
+    const stored = JSON.parse(localStorage.getItem('snake-audio-v1'));
+    if (stored && typeof stored === 'object') {
+      if (typeof stored.music === 'boolean') preferences.music = stored.music;
+      if (typeof stored.sound === 'boolean') preferences.sound = stored.sound;
+      if (typeof stored.volume === 'number' && Number.isFinite(stored.volume))
+        preferences.volume = Math.max(0, Math.min(1, stored.volume));
+    }
+  } catch (_) {}
+  const musicTempo = () => {
+    const longest = Math.max(START_LENGTH,...players.map(p => p.alive ? p.body.length : p.nextLength));
+    return 88+64*(1-Math.exp(-(longest-START_LENGTH)/35))+(state==='running' && timeLeft<=15000 ? 10 : 0);
+  };
+
+  class AudioEngine {
+    constructor() { this.context = null; this.active = false; this.notes = new Set(); this.beat = 0; this.tempo = 88; }
+    unlock() {
+      if (!this.context) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        try {
+          this.context = new AudioContextClass();
+          const c = this.context;
+          this.master = c.createGain();
+          this.musicBus = c.createGain();
+          this.effectsBus = c.createGain();
+          const filter = c.createBiquadFilter();
+          filter.type = 'lowpass'; filter.frequency.value = 1850; filter.Q.value = .5;
+          const compressor = c.createDynamicsCompressor();
+          compressor.threshold.value = -20; compressor.ratio.value = 3;
+          this.musicBus.connect(filter); filter.connect(this.master);
+          this.effectsBus.connect(this.master); this.master.connect(compressor); compressor.connect(c.destination);
+          this.master.gain.value = preferences.volume;
+          this.musicBus.gain.value = .8;
+          this.effectsBus.gain.value = .45;
+          this.nextBeat = c.currentTime + .12;
+          this.timer = setInterval(() => this.schedule(), 50);
+        } catch (_) { this.context = null; return; }
+      }
+      if (this.context.state === 'suspended') this.context.resume().then(() => this.sync()).catch(() => {});
+      this.sync();
+    }
+    sync() {
+      if (!this.context) return;
+      const shouldPlay = state === 'running' && preferences.music && preferences.volume > 0 && !document.hidden;
+      this.master.gain.setTargetAtTime(preferences.volume, this.context.currentTime, .035);
+      if (shouldPlay !== this.active) {
+        this.active = shouldPlay;
+        if (shouldPlay) this.nextBeat = this.context.currentTime + .09;
+        else this.stopMusicNotes();
+      }
+    }
+    stopMusicNotes() {
+      if (!this.context) return;
+      const now = this.context.currentTime;
+      for (const note of this.notes) {
+        if (!note.music) continue;
+        note.gain.gain.cancelScheduledValues(now);
+        note.gain.gain.setTargetAtTime(.0001, now, .02);
+        try { note.source.stop(now+.10); } catch (_) {}
+      }
+    }
+    resetMusic() {
+      this.stopMusicNotes(); this.beat = 0; this.tempo = 88;
+      if (this.context) this.nextBeat = this.context.currentTime+.12;
+    }
+    note(midi, start, duration, amplitude, type, music) {
+      if (!this.context) return;
+      const c = this.context, source = c.createOscillator(), gain = c.createGain();
+      source.type = type;
+      source.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+      gain.gain.setValueAtTime(.0001, start);
+      gain.gain.exponentialRampToValueAtTime(amplitude, start + Math.min(.035,duration / 4));
+      gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
+      source.connect(gain); gain.connect(music ? this.musicBus : this.effectsBus);
+      const entry = { source:source, gain:gain, music:music };
+      this.notes.add(entry);
+      source.onended = () => { source.disconnect(); gain.disconnect(); this.notes.delete(entry); };
+      source.start(start); source.stop(start + duration + .02);
+    }
+    schedule() {
+      if (!this.active || !this.context || this.context.state !== 'running') return;
+      if (this.nextBeat < this.context.currentTime - .1) this.nextBeat = this.context.currentTime + .06;
+      const chords = [[48,52,55],[45,48,52],[41,45,48],[43,47,50]];
+      const melody = [64,null,67,64,62,null,60,null,60,null,64,67,64,null,62,null,
+        60,null,64,65,64,null,60,null,62,null,67,64,62,null,60,null];
+      while (this.nextBeat < this.context.currentTime + .20) {
+        this.tempo += (musicTempo()-this.tempo)*.35;
+        const beatDuration = 60/this.tempo;
+        const index = this.beat % 32, chord = chords[Math.floor(index / 8)], time = this.nextBeat;
+        if (index % 4 === 0) for (const note of chord) this.note(note+12,time,beatDuration*3.6,.022,'sine',true);
+        if (index % 2 === 0) this.note(chord[0]-12,time,beatDuration*.70,.08,'triangle',true);
+        if (melody[index] !== null) this.note(melody[index],time,beatDuration*.82,.047,'triangle',true);
+        this.nextBeat += beatDuration; this.beat++;
+      }
+    }
+    effect(notes) {
+      if (!this.context || !preferences.sound || !preferences.volume) return;
+      const t = this.context.currentTime;
+      for (const [midi,offset,duration,amplitude,type] of notes) this.note(midi,t+offset,duration,amplitude,type,false);
+    }
+    eat(player) {
+      const base = [72, 74, 76, 77, 79, 81][player % 6];
+      this.effect([[base,0,.095,.10,'sine'],[base+4,.06,.12,.065,'sine']]);
+    }
+    end() { this.effect([[55,0,.23,.11,'triangle'],[48,.14,.35,.08,'sine']]); }
+    revive() { this.effect([60,64,67].map((midi,i) => [midi,i*.07,.18,.07,'sine'])); }
+    tick(go) { this.effect(go ? [[79,0,.24,.09,'sine'],[72,0,.24,.05,'triangle']] : [[67,0,.12,.08,'sine']]); }
+    finish() { this.effect([67,72,76,79].map((midi,i) => [midi,i*.09,.24,.07,'sine'])); }
+  }
+  const audio = new AudioEngine();
+  function setState(value) { state = value; audio.sync(); }
+
+  function canEditRoster() { return state === 'ready' || state === 'over'; }
+
+  function buildMultiCards() {
+    multiPlayersEl.innerHTML = '';
+    uiCards = roster.map((role, i) => {
+      const card = document.createElement('div');
+      card.className = 'm-card';
+      const dot = document.createElement('span');
+      dot.className = 'm-dot';
+      dot.style.background = COLORS[i % COLORS.length];
+      const info = document.createElement('div');
+      info.className = 'm-info';
+      const head = document.createElement('div');
+      head.className = 'm-head';
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'm-name';
+      let tierBtn = null;
+      if (isHumanRole(role)) {
+        nameSpan.textContent = 'P' + (i + 1) + ' · ' + roleLabel(role);
+        head.appendChild(nameSpan);
+      } else {
+        const aiIdx = i - humanCount;
+        nameSpan.textContent = 'AI ' + (aiIdx + 1) + ' ·';
+        tierBtn = document.createElement('button');
+        tierBtn.type = 'button';
+        tierBtn.className = 'm-tier';
+        tierBtn.textContent = TIER_LABEL[role] || 'Optimal';
+        tierBtn.title = 'Click to cycle Easy / Medium / Hard / Optimal';
+        tierBtn.addEventListener('click', () => {
+          tierBtn.blur();
+          if (!canEditRoster()) return;
+          const next = AI_TIERS[(AI_TIERS.indexOf(aiTiers[aiIdx]) + 1) % AI_TIERS.length];
+          aiTiers[aiIdx] = next;
+          syncRoster(); saveConfig(); reset();
+        });
+        head.append(nameSpan, tierBtn);
+      }
+      const status = document.createElement('span');
+      status.className = 'm-status';
+      info.append(head, status);
+      const len = document.createElement('output');
+      len.className = 'm-len';
+      len.style.color = COLORS[i % COLORS.length];
+      len.textContent = '2';
+      card.append(dot, info, len);
+      multiPlayersEl.appendChild(card);
+      return { card, tierBtn, status, len, statusText:'', lenText:'' };
+    });
+  }
+
+  humanBtns.forEach(btn => btn.addEventListener('click', () => {
+    btn.blur();
+    if (!canEditRoster()) return;
+    humanCount = Number(btn.dataset.humans);
+    syncRoster(); saveConfig(); reset();
+  }));
+  aiDecBtn.addEventListener('click', () => {
+    aiDecBtn.blur();
+    if (!canEditRoster() || aiTiers.length <= Math.max(0, 2 - humanCount)) return;
+    aiTiers.pop();
+    syncRoster(); saveConfig(); reset();
+  });
+  aiIncBtn.addEventListener('click', () => {
+    aiIncBtn.blur();
+    if (!canEditRoster() || humanCount + aiTiers.length >= MAX_SNAKES) return;
+    aiTiers.push(AI_TIERS[(aiTiers.length + 3) % 4]);
+    syncRoster(); saveConfig(); reset();
+  });
+  obsSlider.addEventListener('input', () => {
+    if (!canEditRoster()) return;
+    obstacleCount = Math.max(0, Math.min(MAX_OBS, Number(obsSlider.value) || 0));
+    obsValEl.textContent = String(obstacleCount);
+    saveConfig();
+  });
+  obsSlider.addEventListener('change', () => { obsSlider.blur(); });
+  obsSlider.addEventListener('pointerup', () => { obsSlider.blur(); });
+  resetBtn2.addEventListener('click', () => {
+    resetBtn2.blur();
+    if (settings.open) settings.close();
+    if (help.open) help.close();
+    reset();
+  });
+  speedBtn.addEventListener('click', () => {
+    speedBtn.blur();
+    multiSpeedIdx = (multiSpeedIdx + 1) % aiSpeeds.length;
+    speedBtn.textContent = aiSpeeds[multiSpeedIdx] + '×';
+  });
+  labBtn2.addEventListener('click', () => { labBtn2.blur(); window.snakeLabState.toggleLab(); });
+
+  function makePlayer(id, x, y, dir, role) {
+    const tail = { x:x-dir[0], y:y-dir[1] };
+    return { id, role, dir, turns:[], body:[{x,y},tail], prevTail:{...tail}, moved:false, alive:true,
+      invuln:0, respawnIn:0, plan:null, ghost:null, nextLength:START_LENGTH, intent:'', latencyMs:0 };
+  }
+
+  function maxFoodsFor(n) { return n <= 2 ? 4 : Math.min(14, n + 2); }
+  function foodSpawnChance(count, n) {
+    if (n <= 2) return [1, .75, .45, .2, 0][count] || 0;
+    const maxF = maxFoodsFor(n);
+    if (count >= maxF) return 0;
+    return Math.max(0.15, 1 - count / maxF);
+  }
+
+  function reset() {
+    const N = roster.length;
+    players = [];
+    if (N === 2) {
+      const y1 = Math.floor(rows/3), y2 = rows-1-Math.floor(rows/3), off = Math.floor(cols*.25);
+      players.push(makePlayer(0, off, y1, vectors.right, roster[0]));
+      players.push(makePlayer(1, cols-1-off, y2, vectors.left, roster[1]));
+    } else {
+      const used = new Set();
+      for (let i = 0; i < N; i++) {
+        const angle = (i / N) * Math.PI * 2 + Math.PI;
+        let sx = Math.max(3, Math.min(cols - 4, Math.round(cols / 2 + Math.cos(angle) * cols * 0.34)));
+        let sy = Math.max(3, Math.min(rows - 4, Math.round(rows / 2 + Math.sin(angle) * rows * 0.34)));
+        const dir = Math.abs(Math.cos(angle)) >= Math.abs(Math.sin(angle))
+          ? (Math.cos(angle) > 0 ? vectors.left : vectors.right)
+          : (Math.sin(angle) > 0 ? vectors.up : vectors.down);
+        // Nudge if two spawns would touch on smaller windows
+        for (let tries = 0; tries < 20; tries++) {
+          const tx = sx - dir[0], ty = sy - dir[1];
+          if (!used.has(cellKey(sx, sy)) && !used.has(cellKey(tx, ty))) break;
+          sx = Math.max(3, Math.min(cols - 4, sx + (tries % 2 ? 1 : -1)));
+          sy = Math.max(3, Math.min(rows - 4, sy + (tries % 3 === 0 ? 1 : 0)));
+        }
+        used.add(cellKey(sx, sy)); used.add(cellKey(sx - dir[0], sy - dir[1]));
+        players.push(makePlayer(i, sx, sy, dir, roster[i]));
+      }
+    }
+    foods = [];
+    obstacles = [];
+    matchTime = 0; nextObstacle = 1000; obstaclesEstablished = false; obstaclesChangedDuringGrowth = false;
+    const initFoods = Math.min(N, maxFoodsFor(N));
+    for (let k = 0; k < initFoods; k++) spawnFood();
+    nextFoodIn = rollFoodDelay();
+    timeLeft = GAME_MS; countdownLeft = COUNTDOWN_MS; accumulator = 0;
+    resultText = ''; winnerColor = palette.white;
+    lastAIDebugs = []; lastBoardVoronoi = null;
+    audio.resetMusic();
+    setState('ready');
+    buildMultiCards();
+    updateHud();
+    resize();
+  }
+
+  function occupiedForObstacles() {
+    const taken = new Set();
+    for (const p of players) {
+      if (p.alive) p.body.forEach(c => taken.add(cellKey(c.x, c.y)));
+      else if (p.plan) p.plan.body.forEach(c => taken.add(cellKey(c.x, c.y)));
+    }
+    foods.forEach(f => taken.add(cellKey(f.x, f.y)));
+    obstacles.forEach(o => o.cells.forEach(c => taken.add(cellKey(c.x, c.y))));
+    return taken;
+  }
+  function clearOfAllHeads(x, y) {
+    for (const p of players) {
+      if (!p.alive || !p.body.length) continue;
+      if (Math.abs(x - p.body[0].x) + Math.abs(y - p.body[0].y) < OBSTACLE_CLEARANCE) return false;
+    }
+    return true;
+  }
+  function chooseObstacleCells() {
+    const occupied = occupiedForObstacles();
+    const options = obstacleShapes[Math.floor(Math.random() * obstacleShapes.length)];
+    const shape = options[Math.floor(Math.random() * options.length)];
+    for (let attempt = 0; attempt < 32; attempt++) {
+      const x = Math.floor(Math.random() * cols), y = Math.floor(Math.random() * rows);
+      const cells = shape.map(o => ({ x: x + o[0], y: y + o[1] }));
+      if (cells.some(c => c.x >= cols || c.y >= rows || occupied.has(cellKey(c.x, c.y)) || !clearOfAllHeads(c.x, c.y))) continue;
+      return cells;
+    }
+    return null;
+  }
+  function addObstacleGroup() {
+    const cells = chooseObstacleCells();
+    if (cells) obstacles.push({ cells, born: matchTime, expires: Infinity });
+  }
+  function removeObstacleGroup(groups) {
+    const o = groups[Math.floor(Math.random() * groups.length)];
+    o.expires = matchTime + 350;
+  }
+  function advanceObstacles() {
+    if (!obstacleCount) return;
+    const expired = obstacles.findIndex(o => o.expires <= matchTime);
+    if (expired >= 0) obstacles.splice(expired, 1);
+    if (matchTime < nextObstacle) return;
+    const obsMin = Math.max(1, obstacleCount - 3);
+    const obsMax = obstacleCount;
+    const removable = obstacles.filter(o => o.expires === Infinity && matchTime - o.born >= OBSTACLE_MIN_LIFE);
+    if (!obstaclesEstablished || obstacles.length < obsMin) {
+      nextObstacle = matchTime + randomBetween(.8, 1.2) * 30000 / Math.max(1, obstacleCount);
+      const removeDuringGrowth = !obstaclesEstablished && removable.length && obstacles.length > 1 &&
+        (!obstaclesChangedDuringGrowth || Math.random() < .15);
+      if (removeDuringGrowth) {
+        removeObstacleGroup(removable);
+        obstaclesChangedDuringGrowth = true;
+      } else if (obstacles.length < obstacleCount) {
+        addObstacleGroup();
+      }
+      if (obstacles.length >= obstacleCount) {
+        obstaclesEstablished = true;
+        nextObstacle = matchTime + randomBetween(.8, 1.2) * OBSTACLE_MEAN_LIFE / (2 * Math.max(1, obstacles.length));
+      }
+      return;
+    }
+    nextObstacle = matchTime + randomBetween(.8, 1.2) * OBSTACLE_MEAN_LIFE / (2 * Math.max(1, obstacles.length));
+    const add = obstacles.length < obsMax && (obstacles.length <= obsMin || !removable.length || Math.random() < .5);
+    if (add) addObstacleGroup();
+    else if (obstacles.length > obsMin && removable.length) removeObstacleGroup(removable);
+  }
+
+  function startOrRestart() {
+    audio.unlock();
+    if (state === 'ready') startCountdown();
+    else if (state === 'over') { reset(); startCountdown(); }
+  }
+  function startCountdown() { countdownLeft = COUNTDOWN_MS; lastCountSecond = 0; setState('countdown'); }
+
+  const rollFoodDelay = () => FOOD_DELAY[0]+Math.random()*(FOOD_DELAY[1]-FOOD_DELAY[0]);
+  function spawnFood() { const f = chooseFood(); if (f) foods.push(f); }
+
+  function chooseFood() {
+    const taken = new Set();
+    for (const p of players) {
+      if (p.alive) p.body.forEach(c => taken.add(cellKey(c.x,c.y)));
+      else if (p.plan) p.plan.body.forEach(c => taken.add(cellKey(c.x,c.y)));
+    }
+    obstacles.forEach(o => o.cells.forEach(c => taken.add(cellKey(c.x,c.y))));
+    foods.forEach(f => taken.add(cellKey(f.x,f.y)));
+    const free = [];
+    for (let y=0;y<rows;y++) for (let x=0;x<cols;x++) if (!taken.has(cellKey(x,y))) free.push({x,y});
+    return free.length ? free[Math.floor(Math.random()*free.length)] : null;
+  }
+
+  function queueDirection(player, name) {
+    const p = players[player];
+    if (!p || !isHumanRole(p.role)) return;
+    const v = vectors[name];
+    const previous = p.turns.length ? p.turns[p.turns.length-1] : p.dir;
+    if ((v[0]===previous[0] && v[1]===previous[1]) || (v[0]===-previous[0] && v[1]===-previous[1])) return;
+    if (p.turns.length < 2) p.turns.push(v);
+  }
+
+  function blockedFor(p) {
+    const set = new Set();
+    const ring = c => { for (let dx=-1;dx<=1;dx++) for (let dy=-1;dy<=1;dy++) set.add(cellKey(c.x+dx,c.y+dy)); };
+    for (const q of players) {
+      if (q === p) continue;
+      if (q.alive) {
+        q.body.forEach(ring);
+        for (let d=1;d<=4;d++) set.add(cellKey(q.body[0].x+q.dir[0]*d,q.body[0].y+q.dir[1]*d));
+      } else if (q.plan) q.plan.body.forEach(ring);
+    }
+    obstacles.forEach(o => o.cells.forEach(c => set.add(cellKey(c.x,c.y))));
+    foods.forEach(f => set.add(cellKey(f.x,f.y)));
+    return set;
+  }
+  function planRespawn(p) {
+    let plan = placeBody(cols,rows,p.nextLength,blockedFor(p));
+    if (!plan) {
+      const bare = new Set();
+      for (const q of players) if (q !== p && q.alive) q.body.forEach(c => bare.add(cellKey(c.x,c.y)));
+      obstacles.forEach(o => o.cells.forEach(c => bare.add(cellKey(c.x,c.y))));
+      plan = placeBody(cols,rows,p.nextLength,bare);
+    }
+    p.plan = plan;
+  }
+  function reviveSnake(p) {
+    const plan = p.plan;
+    p.body = plan.body.map(c => ({...c})); p.dir = plan.direction; p.turns = [];
+    p.prevTail = {...p.body[p.body.length-1]}; p.moved = false;
+    p.alive = true; p.invuln = INVULN_MS; p.plan = null;
+    audio.revive();
+  }
+  function killSnake(p, length) {
+    p.ghost = { body:p.body.map(c => ({...c})), prevTail:{...p.prevTail}, dir:p.dir, age:0 };
+    p.alive = false; p.respawnIn = RESPAWN_MS; p.plan = null; p.turns = [];
+    p.nextLength = length;
+  }
+
+  function step(stepMs) {
+    const N = players.length;
+    const debugs = new Array(N).fill(null);
+    const info = players.map((p, i) => {
+      if (!p.alive) return null;
+      if (!isHumanRole(p.role) && window.SnakeAI) {
+        const res = window.SnakeAI.chooseMulti(p.role, { cols, rows, players, foods, obstacles, timeLeft, stepMs }, i, { overlay: window.snakeLabState.overlay.enabled });
+        p.dir = res.dir;
+        p.turns = [];
+        p.intent = res.intent;
+        p.latencyMs = res.latencyMs;
+        debugs[i] = res.debug;
+      } else {
+        if (p.turns.length) p.dir = p.turns.shift();
+        p.intent = 'Human';
+        p.latencyMs = 0;
+      }
+      const head = { x:p.body[0].x+p.dir[0], y:p.body[0].y+p.dir[1] };
+      return { p, head, eating:foods.findIndex(f => sameCell(f,head)) };
+    });
+    lastAIDebugs = debugs;
+
+    const bodyAfterMove = i => info[i] ? (info[i].eating>=0 ? players[i].body : players[i].body.slice(0,-1)) : [];
+    const deaths = new Array(N).fill(false), headOn = new Array(N).fill(false);
+
+    for (let i = 0; i < N; i++) {
+      const a = info[i];
+      if (!a) continue;
+      const p = a.p, h = a.head;
+      // Only walls kill while protected; protected snakes pass through both snakes and obstacles.
+      if (h.x<0 || h.x>=cols || h.y<0 || h.y>=rows) { deaths[i] = true; continue; }
+      if (p.invuln > 0) continue;
+      if (obstacles.some(o => o.cells.some(c => sameCell(c,h)))) { deaths[i] = true; continue; }
+      if (bodyAfterMove(i).some(c => sameCell(c,h))) { deaths[i] = true; continue; }
+      for (let j = 0; j < N; j++) {
+        if (j === i || !players[j].alive || players[j].invuln > 0) continue;
+        if (bodyAfterMove(j).some(c => sameCell(c,h))) { deaths[i] = true; break; }
+      }
+    }
+    // Any two or more non-protected heads entering the same cell: all colliding snakes revive with 0 length penalty.
+    for (let i = 0; i < N; i++) {
+      if (!info[i] || players[i].invuln > 0) continue;
+      for (let j = i + 1; j < N; j++) {
+        if (!info[j] || players[j].invuln > 0) continue;
+        if (sameCell(info[i].head, info[j].head)) {
+          deaths[i] = deaths[j] = headOn[i] = headOn[j] = true;
+        }
+      }
+    }
+
+    const eaten = new Set();
+    let anyDeath = false;
+    for (let i = 0; i < N; i++) {
+      const a = info[i];
+      if (!a) continue;
+      const p = a.p;
+      if (deaths[i]) {
+        anyDeath = true;
+        killSnake(p, headOn[i] ? p.body.length : Math.max(START_LENGTH,p.body.length-PENALTY));
+        continue;
+      }
+      p.body.unshift(a.head); p.moved = true;
+      if (a.eating >= 0 && !eaten.has(a.eating)) {
+        for (let g=1;g<GROWTH;g++) p.body.push({...p.body[p.body.length-1]});
+        p.prevTail = {...p.body[p.body.length-1]};
+        eaten.add(a.eating);
+        audio.eat(i);
+      } else p.prevTail = p.body.pop();
+    }
+    if (anyDeath) audio.end();
+    if (eaten.size) foods = foods.filter((_, idx) => !eaten.has(idx));
+    if (!foods.length) spawnFood();
+    for (const p of players) if (!p.alive && !p.plan) planRespawn(p);
+
+    // Update overlay Voronoi + Lab telemetry
+    if (window.SnakeAI && (window.snakeLabState.overlay.enabled || !document.getElementById('ai-lab').hidden)) {
+      lastBoardVoronoi = window.SnakeAI.computeBoardVoronoi(cols, rows, players, obstacles);
+      const totalCells = Math.max(1, cols * rows);
+      window.snakeLabState.telemetryMulti = players.map((p, i) => ({
+        name: playerShortName(i),
+        color: COLORS[i % COLORS.length],
+        role: roleLabel(p.role),
+        length: p.alive ? p.body.length : p.nextLength,
+        alive: p.alive,
+        intent: p.alive ? (p.intent || '—') : 'Respawning',
+        voronoiPct: lastBoardVoronoi ? Math.round((lastBoardVoronoi.counts[i] / totalCells) * 100) : 0,
+        latencyMs: p.latencyMs || 0
+      }));
+    }
+  }
+
+  function finish() {
+    setState('over'); audio.finish();
+    const scores = players.map((p, i) => ({ i, len: p.alive ? p.body.length : p.nextLength, name: playerFullName(i) }));
+    scores.sort((a, b) => b.len - a.len);
+    const top = scores[0];
+    const tied = scores.filter(s => s.len === top.len);
+    if (tied.length > 1) {
+      resultText = 'Draw · ' + top.len;
+      winnerColor = palette.white;
+    } else {
+      const second = scores[1] ? scores[1].len : 0;
+      resultText = top.name + ' wins · ' + top.len + ' to ' + second;
+      winnerColor = COLORS[top.i % COLORS.length];
+    }
+  }
+
+  // Xbox-style controllers map cleanly to whichever slots are Human (up to 2).
+  const pads = new Map();
+  let padSeats = new Set();
+  function humanSlots() {
+    const out = [];
+    for (let i = 0; i < roster.length; i++) if (isHumanRole(roster[i])) out.push(i);
+    return out;
+  }
+  function pollGamepads() {
+    const list = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
+    const hSlots = humanSlots();
+    const seen = new Set();
+    for (const pad of list) {
+      if (!pad || !pad.connected) continue;
+      seen.add(pad.index);
+      let rec = pads.get(pad.index);
+      if (!rec) { rec = { seat:-1, buttons:[], dir:null }; pads.set(pad.index,rec); }
+      const down = i => !!(pad.buttons[i] && pad.buttons[i].pressed);
+      const pressed = i => down(i) && !rec.buttons[i];
+      let dir = null;
+      if (down(12)) dir = 'up'; else if (down(13)) dir = 'down'; else if (down(14)) dir = 'left'; else if (down(15)) dir = 'right';
+      else {
+        const x = pad.axes[0] || 0, y = pad.axes[1] || 0;
+        if (Math.hypot(x,y) > .55) dir = Math.abs(x) > Math.abs(y) ? (x < 0 ? 'left' : 'right') : (y < 0 ? 'up' : 'down');
+      }
+      const turn = dir && dir !== rec.dir ? dir : null;
+      const touched = turn || pad.buttons.some((b,i) => b.pressed && !rec.buttons[i]);
+      if (pressed(4) && hSlots.length >= 1) rec.seat = hSlots[0];
+      else if (pressed(5) && hSlots.length >= 2) rec.seat = hSlots[1];
+      else if ((rec.seat < 0 || !hSlots.includes(rec.seat)) && touched && hSlots.length) {
+        const taken = Array.from(pads.values()).map(r => r.seat);
+        const free = hSlots.find(s => !taken.includes(s));
+        rec.seat = free !== undefined ? free : hSlots[pad.index % hSlots.length];
+      }
+      if (!settings.open && !help.open) {
+        if (pressed(0) || pressed(9)) startOrRestart();
+        if (pressed(8)) reset();
+        if (turn && rec.seat >= 0 && (state === 'running' || state === 'countdown')) queueDirection(rec.seat,turn);
+      }
+      rec.buttons = pad.buttons.map(b => b.pressed); rec.dir = dir;
+    }
+    for (const index of Array.from(pads.keys())) if (!seen.has(index)) pads.delete(index);
+    padSeats = new Set(Array.from(pads.values()).map(r => r.seat).filter(s => s >= 0));
+  }
+
+  function frame(timestamp) {
+    if (!isActive()) { lastFrame = timestamp; requestAnimationFrame(frame); return; }
+    if (!lastFrame) lastFrame = timestamp;
+    const elapsed = Math.max(0,timestamp-lastFrame), delta = Math.min(elapsed,100);
+    lastFrame = timestamp;
+    pollGamepads();
+    if (state === 'countdown') {
+      const mult = allAI() ? aiSpeeds[multiSpeedIdx] : 1;
+      countdownLeft -= elapsed * (mult > 1 ? 3 : 1);
+      const second = Math.max(0,Math.ceil(countdownLeft/1000));
+      if (second !== lastCountSecond) { lastCountSecond = second; audio.tick(second === 0); }
+      if (countdownLeft <= 0) { setState('running'); accumulator = 0; }
+    } else if (state === 'running') {
+      const mult = allAI() ? aiSpeeds[multiSpeedIdx] : 1;
+      const simDelta = delta * mult;
+      accumulator += simDelta;
+      let stepBudget = mult > 1 ? Math.min(mult * 2, 24) : 4;
+      while (accumulator >= stepInterval() && state === 'running' && stepBudget-- > 0) {
+        const dt = stepInterval();
+        accumulator -= dt;
+        matchTime += dt;
+        timeLeft = Math.max(0, timeLeft - dt);
+        advanceObstacles();
+        nextFoodIn -= dt;
+        if (nextFoodIn <= 0) {
+          nextFoodIn = rollFoodDelay();
+          if (Math.random() < foodSpawnChance(foods.length, players.length)) spawnFood();
+        }
+        step(dt);
+        for (const p of players) {
+          p.invuln = Math.max(0, p.invuln - dt);
+          if (!p.alive) {
+            p.respawnIn = Math.max(0, p.respawnIn - dt);
+            if (p.respawnIn === 0) {
+              if (!p.plan) planRespawn(p);
+              else {
+                const blocked = blockedFor(p);
+                if (p.plan.body.some(c => blocked.has(cellKey(c.x,c.y)))) planRespawn(p);
+              }
+              if (p.plan) reviveSnake(p);
+              else p.respawnIn = 350;
+            }
+          }
+        }
+        if (!timeLeft) finish();
+      }
+      if (stepBudget <= 0) accumulator = 0;
+    }
+    for (const p of players) if (p.ghost) { p.ghost.age += elapsed; if (p.ghost.age > 600) p.ghost = null; }
+    updateHud(); draw(); requestAnimationFrame(frame);
+  }
+
+  let lastSetupHidden = null;
+  function updateHud() {
+    const locked = !canEditRoster();
+    renderSwitch(locked);
+    resetBtn2.hidden = state === 'ready';
+    speedBtn.hidden = !allAI();
+    speedBtn.textContent = aiSpeeds[multiSpeedIdx] + '×';
+    setupEl.hidden = locked;
+    if (lastSetupHidden !== locked) {
+      lastSetupHidden = locked;
+      if (geometry) resize();
+    }
+    humanBtns.forEach(b => {
+      const on = Number(b.dataset.humans) === humanCount;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+      b.disabled = locked;
+    });
+    aiCountEl.textContent = String(aiTiers.length);
+    aiDecBtn.disabled = locked || aiTiers.length <= Math.max(0, 2 - humanCount);
+    aiIncBtn.disabled = locked || humanCount + aiTiers.length >= MAX_SNAKES;
+    obsSlider.value = String(obstacleCount);
+    obsSlider.disabled = locked;
+    obsValEl.textContent = String(obstacleCount);
+
+    const spdText = currentSpeed() + ' c/s';
+    if (speedReadoutEl.textContent !== spdText) speedReadoutEl.textContent = spdText;
+    const seconds = Math.ceil(timeLeft/1000);
+    const clock = Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+    if (clockEl.textContent !== clock) clockEl.textContent = clock;
+    clockEl.classList.toggle('ending', state==='running' && seconds<=15);
+
+    players.forEach((p, i) => {
+      const u = uiCards[i];
+      if (!u) return;
+      const len = String(p.alive ? p.body.length : p.nextLength);
+      if (u.lenText !== len) { u.len.textContent = len; u.lenText = len; }
+      if (u.tierBtn) u.tierBtn.disabled = locked;
+      const st = !p.alive ? 'Respawn in ' + Math.max(1, Math.ceil(p.respawnIn/1000)) :
+        (p.invuln > 0 && state === 'running' ? 'Protected' : (padSeats.has(i) ? 'Pad' : (state === 'running' && !isHumanRole(p.role) ? (p.intent || '') : '')));
+      if (u.statusText !== st) { u.status.textContent = st; u.statusText = st; }
+      u.card.classList.toggle('dim', !p.alive);
+    });
+  }
+
+  function resize() {
+    const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1,3);
+    canvas.width = Math.round(w*dpr); canvas.height = Math.round(h*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    const margin = w < 600 ? 16 : 24;
+    const header = Math.max(76, Math.min(120, h*.12), hud.offsetHeight + 24);
+    const cell = Math.max(1,Math.floor(Math.min(cellLimit,(w-2*margin)/cols,(h-header-margin)/rows)));
+    const width = cell*cols, height = cell*rows;
+    geometry = { x:Math.floor((w-width)/2), y:Math.floor(header+(h-header-height)/2), cell, width, height };
+    hud.style.top = Math.max(10,geometry.y-hud.offsetHeight-10)+'px';
+    hud.style.left = geometry.x+'px';
+    hud.style.right = (w-geometry.x-width)+'px';
+    draw();
+  }
+
+  function drawSnake(body, prevTail, dir, t, color, alpha) {
+    const g = geometry, cell = g.cell, inset = Math.max(1,cell*.085), n = body.length;
+    const pts = body.concat([prevTail]), u0 = 1-t, u1 = n-t, size = Math.max(1,cell-2*inset);
+    const at = u => {
+      const k = Math.floor(u), f = u-k, a = pts[k], b = pts[Math.min(k+1,n)];
+      return { x:g.x+(a.x+(b.x-a.x)*f+.5)*cell, y:g.y+(a.y+(b.y-a.y)*f+.5)*cell };
+    };
+    const hp = at(u0), line = [hp];
+    for (let k=Math.floor(u0)+1;k<u1;k++) line.push({ x:g.x+(pts[k].x+.5)*cell, y:g.y+(pts[k].y+.5)*cell });
+    line.push(at(u1));
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = color; ctx.lineWidth = size; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(line[0].x,line[0].y);
+    for (let k=1;k<line.length;k++) ctx.lineTo(line[k].x,line[k].y);
+    ctx.stroke();
+    ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(hp.x-size/2,hp.y-size/2,size,size,size*.42); ctx.fill();
+    ctx.fillStyle = palette.board;
+    const eye = Math.max(1.5,cell*.075), along = cell*.20, across = cell*.19;
+    for (const sign of [-1,1]) {
+      ctx.fillRect(hp.x+dir[0]*along+dir[1]*across*sign-eye/2, hp.y+dir[1]*along+dir[0]*across*sign-eye/2, eye, eye);
+    }
+  }
+
+  function drawPreview(p, color) {
+    const g = geometry, cell = g.cell, inset = Math.max(1,cell*.085), s = cell-2*inset;
+    ctx.globalAlpha = .45; ctx.strokeStyle = color; ctx.lineWidth = 1;
+    for (const c of p.plan.body) ctx.strokeRect(g.x+c.x*cell+inset,g.y+c.y*cell+inset,s,s);
+    const head = p.plan.body[0], v = p.plan.direction;
+    const cx = g.x+(head.x+.5)*cell, cy = g.y+(head.y+.5)*cell, along = cell*.23, across = cell*.18;
+    ctx.globalAlpha = .9; ctx.lineWidth = Math.max(1.5,cell*.09);
+    ctx.beginPath();
+    ctx.moveTo(cx-v[0]*along,cy-v[1]*along); ctx.lineTo(cx+v[0]*along,cy+v[1]*along);
+    ctx.moveTo(cx+v[1]*across,cy-v[0]*across); ctx.lineTo(cx+v[0]*along,cy+v[1]*along);
+    ctx.lineTo(cx-v[1]*across,cy+v[0]*across);
+    ctx.stroke();
+  }
+
+  function text(str, x, y, size, color, alpha=1) {
+    ctx.globalAlpha = alpha; ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = 'normal '+Math.round(size)+'px Georgia,"Times New Roman",serif';
+    ctx.fillText(str,x,y);
+  }
+
+  function draw() {
+    if (!geometry || !players.length) return;
+    const g = geometry, cell = g.cell;
+    ctx.globalAlpha = 1; ctx.fillStyle = palette.background; ctx.fillRect(0,0,innerWidth,innerHeight);
+    ctx.fillStyle = palette.board; ctx.fillRect(g.x,g.y,g.width,g.height);
+    ctx.lineWidth = 1; ctx.strokeStyle = '#272725';
+    ctx.strokeRect(g.x-.5,g.y-.5,g.width+1,g.height+1);
+    ctx.strokeStyle = 'rgba(255,255,255,.024)';
+    ctx.beginPath();
+    for (let x=1;x<cols;x++) { const px = g.x+x*cell+.5; ctx.moveTo(px,g.y); ctx.lineTo(px,g.y+g.height); }
+    for (let y=1;y<rows;y++) { const py = g.y+y*cell+.5; ctx.moveTo(g.x,py); ctx.lineTo(g.x+g.width,py); }
+    ctx.stroke();
+
+    if (window.SnakeAI && window.snakeLabState.overlay.enabled && state !== 'ready') {
+      window.SnakeAI.drawMultiOverlay(ctx, g, cols, rows, lastBoardVoronoi, lastAIDebugs, COLORS, window.snakeLabState.overlay);
+    }
+
+    const dim = state==='over' ? .58 : 1;
+    const inset = Math.max(1, cell * .085);
+    for (const obstacle of obstacles) {
+      const fading = Math.min(1, (matchTime - obstacle.born) / 200, (obstacle.expires - matchTime) / 350);
+      ctx.globalAlpha = dim * Math.max(.1, fading);
+      ctx.strokeStyle = palette.white; ctx.lineWidth = Math.max(1, cell * .055);
+      for (const p of obstacle.cells) {
+        const x = g.x + p.x * cell + inset + 1, y = g.y + p.y * cell + inset + 1, s = cell - 2 * inset - 2;
+        ctx.strokeRect(x, y, s, s);
+        ctx.beginPath(); ctx.moveTo(x + s * .25, y + s * .25); ctx.lineTo(x + s * .75, y + s * .75);
+        ctx.moveTo(x + s * .75, y + s * .25); ctx.lineTo(x + s * .25, y + s * .75); ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = dim; ctx.fillStyle = palette.yellow;
+    const fs = cell*.62, fo = (cell-fs)/2;
+    for (const f of foods) ctx.fillRect(g.x+f.x*cell+fo,g.y+f.y*cell+fo,fs,fs);
+    const t = state==='running' ? Math.min(1,accumulator/stepInterval()) : 1;
+    players.forEach((p,i) => {
+      const col = COLORS[i % COLORS.length];
+      if (p.ghost) drawSnake(p.ghost.body,p.ghost.prevTail,p.ghost.dir,1,col,dim*.6*(1-p.ghost.age/600));
+      if (p.alive) {
+        const blink = p.invuln>0 && state==='running' ? (Math.floor(p.invuln/120)%2 ? .35 : .7) : 1;
+        drawSnake(p.body,p.prevTail,p.dir,p.moved ? t : 1,col,dim*blink);
+      } else if (p.plan) drawPreview(p,col);
+    });
+    const cx = g.x+g.width/2, cy = g.y+g.height/2;
+    if (state === 'ready') {
+      text('Press Space or A to start',cx,cy-cell*1.2,Math.min(34,cell*1.9),palette.white,.9);
+      const summary = roster.length <= 4
+        ? roster.map((r,i) => playerFullName(i) + (isHumanRole(r) ? ' (' + roleLabel(r) + ')' : '')).join('  ·  ')
+        : (humanCount + (humanCount === 1 ? ' Human' : ' Humans') + '  ·  ' + aiTiers.length + ' AI');
+      text(summary,cx,cy+cell*1.6,Math.min(17,cell*.95),palette.white,.55);
+      text('Set Humans (0–2) & AI above · R resets anytime · V overlay · L AI Lab',cx,cy+cell*4.2,Math.min(15,cell*.85),palette.white,.42);
+    } else if (state === 'countdown') {
+      text(String(Math.max(1,Math.ceil(countdownLeft/1000))),cx,cy,Math.min(96,cell*5),palette.white,.8);
+    } else if (state === 'over') {
+      text(resultText,cx,cy-cell,Math.min(36,cell*2.0),winnerColor,1);
+      text('Space or A to play again',cx,cy+cell*1.8,Math.min(22,cell*1.3),palette.white,.6);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  const settings = document.getElementById('settings2'), help = document.getElementById('help2');
+  const settingRows = Array.from(settings.querySelectorAll('.setting'));
+  let selectedSetting = 0;
+  function renderSettings() {
+    document.getElementById('music-value2').textContent = preferences.music ? 'On' : 'Off';
+    document.getElementById('sound-value2').textContent = preferences.sound ? 'On' : 'Off';
+    const percent = Math.round(preferences.volume*100);
+    document.getElementById('volume-value2').textContent = percent+'%';
+    document.getElementById('volume-fill2').style.width = percent+'%';
+    settingRows.forEach((row,index) => row.classList.toggle('selected',index===selectedSetting));
+  }
+  function savePreferences() {
+    try { localStorage.setItem('snake-audio-v1',JSON.stringify(preferences)); } catch (_) {}
+    renderSettings(); audio.sync();
+  }
+  function selectSetting(index) {
+    selectedSetting = (index+settingRows.length)%settingRows.length;
+    renderSettings(); settingRows[selectedSetting].focus({preventScroll:true});
+  }
+  function changeSetting(amount) {
+    if (selectedSetting===0) preferences.music = !preferences.music;
+    if (selectedSetting===1) preferences.sound = !preferences.sound;
+    if (selectedSetting===2) preferences.volume = Math.max(0,Math.min(1,Math.round((preferences.volume+amount*.05)*100)/100));
+    savePreferences();
+  }
+  const changeVolume = amount => {
+    preferences.volume = Math.max(0,Math.min(1,Math.round((preferences.volume+amount)*100)/100));
+    savePreferences();
+  };
+  function openSettings() {
+    if (settings.open) return;
+    if (help.open) help.close();
+    audio.unlock(); selectedSetting = 0; settings.showModal(); selectSetting(0);
+  }
+  function openHelp() {
+    if (help.open) return;
+    if (settings.open) settings.close();
+    audio.unlock(); help.showModal(); document.getElementById('help-close2').focus({preventScroll:true});
+  }
+  document.getElementById('settings-button2').addEventListener('click',openSettings);
+  document.getElementById('settings-close2').addEventListener('click',() => settings.close());
+  document.getElementById('help-button2').addEventListener('click',openHelp);
+  document.getElementById('help-close2').addEventListener('click',() => help.close());
+  settingRows.forEach((row,index) => row.addEventListener('click',() => { selectSetting(index); changeSetting(1); }));
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+      else if (document.documentElement.webkitRequestFullscreen) document.documentElement.webkitRequestFullscreen();
+    } catch (_) {}
+  }
+
+  addEventListener('keydown', event => {
+    if (!isActive() || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === 'Escape' && !settings.open && !help.open && !document.getElementById('ai-lab').hidden) {
+      document.getElementById('ai-lab').hidden = true; return;
+    }
+    if (event.target && event.target.closest && event.target.closest('#ai-lab') && /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
+    const key = event.key.length===1 ? event.key.toLowerCase() : event.key;
+    if (key === 'p') { event.preventDefault(); if (!event.repeat && !settings.open && !help.open) window.switchPlayers(1); return; }
+    if (key === 'v') { event.preventDefault(); if (!event.repeat) window.snakeLabState.toggleOverlay(); return; }
+    if (key === 'l') { event.preventDefault(); if (!event.repeat) window.snakeLabState.toggleLab(); return; }
+    if (['f','Tab','m','-','_','+','=','?'].includes(key)) {
+      event.preventDefault();
+      const isVolume = ['-','_','+','='].includes(key);
+      if (event.repeat && !isVolume) return;
+      audio.unlock();
+      if (key==='f') toggleFullscreen();
+      else if (key==='Tab') { if (settings.open) settings.close(); else openSettings(); }
+      else if (key==='?') { if (help.open) help.close(); else openHelp(); }
+      else if (key==='m') { preferences.music = !preferences.music; savePreferences(); }
+      else changeVolume(key==='-' || key==='_' ? -.05 : .05);
+      return;
+    }
+    if (settings.open || help.open) {
+      if (event.code === 'Space') { event.preventDefault(); settings.close(); help.close(); }
+      else if (settings.open && (key==='ArrowUp' || key==='ArrowDown')) { event.preventDefault(); selectSetting(selectedSetting+(key==='ArrowUp' ? -1 : 1)); }
+      else if (settings.open && (key==='ArrowLeft' || key==='ArrowRight')) { event.preventDefault(); changeSetting(key==='ArrowLeft' ? -1 : 1); }
+      return;
+    }
+    if (event.code === 'Space') {
+      event.preventDefault();
+      if (event.repeat) return;
+      startOrRestart();
+      return;
+    }
+    if (key === 'r' || event.code === 'KeyR') { event.preventDefault(); if (!event.repeat) reset(); return; }
+    if (wasdMap[event.code]) {
+      const idx = roster.indexOf('human-wasd');
+      if (idx >= 0) {
+        event.preventDefault();
+        if (!event.repeat && (state === 'running' || state === 'countdown')) queueDirection(idx, wasdMap[event.code]);
+      }
+      return;
+    }
+    if (arrowMap[event.code]) {
+      // With 2 humans, Arrows control P2; with 1 human, both WASD and Arrows control P1!
+      const idx = humanCount === 1 ? roster.indexOf('human-wasd') : roster.indexOf('human-arrows');
+      if (idx >= 0) {
+        event.preventDefault();
+        if (!event.repeat && (state === 'running' || state === 'countdown')) queueDirection(idx, arrowMap[event.code]);
+      }
+    }
+  });
+  document.addEventListener('visibilitychange',() => audio.sync());
+  document.addEventListener('fullscreenchange',resize);
+  addEventListener('resize', resize);
+  renderSettings();
+
+  const switchButtons = Array.from(hud.querySelectorAll('[data-switch]'));
+  switchButtons.forEach(b => b.addEventListener('click', () => { b.blur(); window.switchPlayers(Number(b.dataset.switch)); }));
+  let switchLocked = null;
+  function renderSwitch(locked) {
+    if (locked === switchLocked) return;
+    switchLocked = locked;
+    switchButtons.forEach(b => {
+      const own = b.dataset.switch === ME;
+      b.classList.toggle('active', own); b.setAttribute('aria-pressed', String(own));
+      b.disabled = !own && locked;
+      b.title = !own && locked ? 'Finish or reset this game first' : '';
+    });
+  }
+  function reloadPreferences() {
+    try { Object.assign(preferences, JSON.parse(localStorage.getItem('snake-audio-v1')) || {}); } catch (_) {}
+    renderSettings(); audio.sync();
+  }
+  (window.snakeModes = window.snakeModes || {})[2] = {
+    canLeave: () => state === 'ready' || state === 'over',
+    activate() { reloadPreferences(); switchLocked = null; updateHud(); resize(); },
+    deactivate() { audio.sync(); },
+    getRoster: () => roster.slice(),
+    getObstacles: () => obstacleCount
+  };
+
+  reset();
+  requestAnimationFrame(frame);
+})();
+</script>
+<script>
+(function () {
+  'use strict';
+  // Mode switcher (1P / Multiplayer)
+  const modes = window.snakeModes;
+  window.switchPlayers = n => {
+    const current = document.body.dataset.players === '2' ? 2 : 1;
+    if (n === current || !modes[current].canLeave()) return;
+    for (const d of document.querySelectorAll('dialog[open]')) d.close();
+    document.body.dataset.players = String(n);
+    document.title = n === 2 ? 'Snake · Multiplayer' : 'Snake';
+    try { localStorage.setItem('snake-players-v1', String(n)); } catch (_) {}
+    modes[current].deactivate(); modes[n].activate();
+  };
+  const first = document.body.dataset.players === '2' ? 2 : 1;
+  document.title = first === 2 ? 'Snake · Multiplayer' : 'Snake';
+  modes[first].activate();
+
+  // AI Lab drawer (Inspect telemetry + Headless Arena benchmark)
+  const lab = document.getElementById('ai-lab');
+  const labClose = document.getElementById('lab-close');
+  const tabs = Array.from(lab.querySelectorAll('[data-lab-tab]'));
+  const panelInspect = document.getElementById('lab-panel-inspect');
+  const panelArena = document.getElementById('lab-panel-arena');
+  const telemetryEl = document.getElementById('lab-telemetry');
+
+  labClose.addEventListener('click', () => { labClose.blur(); lab.hidden = true; });
+  tabs.forEach(tab => tab.addEventListener('click', () => {
+    tab.blur();
+    const target = tab.dataset.labTab;
+    tabs.forEach(t => {
+      const on = t.dataset.labTab === target;
+      t.classList.toggle('active', on);
+      t.setAttribute('aria-selected', String(on));
+    });
+    panelInspect.hidden = target !== 'inspect';
+    panelArena.hidden = target !== 'arena';
+  }));
+
+  const optOverlay = document.getElementById('opt-overlay');
+  const optPath = document.getElementById('opt-path');
+  const optSpace = document.getElementById('opt-space');
+  const optCycle = document.getElementById('opt-cycle');
+  optOverlay.addEventListener('change', () => { optOverlay.blur(); window.snakeLabState.overlay.enabled = optOverlay.checked; });
+  optPath.addEventListener('change', () => { optPath.blur(); window.snakeLabState.overlay.path = optPath.checked; });
+  optSpace.addEventListener('change', () => { optSpace.blur(); window.snakeLabState.overlay.space = optSpace.checked; });
+  optCycle.addEventListener('change', () => { optCycle.blur(); window.snakeLabState.overlay.cycle = optCycle.checked; });
+
+  setInterval(() => {
+    if (lab.hidden || panelInspect.hidden) return;
+    const isMulti = document.body.dataset.players === '2';
+    if (!isMulti) {
+      const t = window.snakeLabState.telemetry1P;
+      if (!t) {
+        telemetryEl.innerHTML = '<p class="lab-note">Turn on 1P AI and start a run to see live decisions.</p>';
+        return;
+      }
+      const fill = Math.min(100, Math.round((t.length / Math.max(1, t.boardCells)) * 100));
+      telemetryEl.innerHTML =
+        '<div class="lab-kv"><span>Solver</span><span>' + t.solver + '</span></div>' +
+        '<div class="lab-kv"><span>Intent</span><span>' + t.intent + '</span></div>' +
+        '<div class="lab-kv"><span>Length / Board</span><span>' + t.length + ' (' + fill + '%)</span></div>' +
+        '<div class="lab-kv"><span>Safe Margin</span><span>' + t.safeCount + ' cells</span></div>' +
+        '<div class="lab-kv"><span>Decision Time</span><span>' + t.latencyMs.toFixed(3) + ' ms</span></div>';
+    } else {
+      const list = window.snakeLabState.telemetryMulti;
+      if (!list || !list.length) {
+        telemetryEl.innerHTML = '<p class="lab-note">Start a Multiplayer match to inspect Voronoi territory and AI intents.</p>';
+        return;
+      }
+      telemetryEl.innerHTML = '<table class="lab-table"><thead><tr><th>Snake</th><th>Intent</th><th>Terr</th><th>ms</th></tr></thead><tbody>' +
+        list.map(p => '<tr><td><span style="display:inline-block;width:7px;height:7px;border-radius:1px;background:' + p.color + ';margin-right:6px;"></span>' + p.name + '</td>' +
+          '<td>' + p.intent + '</td><td>' + p.voronoiPct + '%</td><td>' + p.latencyMs.toFixed(2) + '</td></tr>').join('') +
+        '</tbody></table>';
+    }
+  }, 180);
+
+  // Arena Benchmark Runner
+  const arenaMode = document.getElementById('arena-mode');
+  const arenaRuns = document.getElementById('arena-runs');
+  const arenaRunBtn = document.getElementById('arena-run');
+  const arenaStopBtn = document.getElementById('arena-stop');
+  const arenaBar = document.getElementById('arena-bar');
+  const arenaStatus = document.getElementById('arena-status');
+  const arenaResults = document.getElementById('arena-results');
+  let arenaToken = 0;
+
+  arenaStopBtn.addEventListener('click', () => {
+    arenaToken++;
+    arenaRunBtn.disabled = false;
+    arenaStopBtn.disabled = true;
+    arenaStatus.textContent = 'Benchmark stopped.';
+  });
+
+  arenaRunBtn.addEventListener('click', () => {
+    if (!window.SnakeAI) return;
+    const token = ++arenaToken;
+    const mode = arenaMode.value;
+    const total = Number(arenaRuns.value) || 10;
+    arenaRunBtn.disabled = true;
+    arenaStopBtn.disabled = false;
+    arenaBar.style.width = '0%';
+    arenaResults.innerHTML = '';
+
+    if (mode.startsWith('1p-')) {
+      const diff = mode === '1p-easy' ? 0 : (mode === '1p-normal' ? 1 : 2);
+      const cols = diff === 0 ? 20 : 40, rows = diff === 0 ? 14 : 24, maxSteps = diff === 0 ? 12000 : 3500;
+      let done = 0, lenSum = 0, maxLen = 0, deaths = 0, wins = 0, msSum = 0;
+      function next1P() {
+        if (token !== arenaToken) return;
+        const r = window.SnakeAI.runSingle1PBench(diff, maxSteps, cols, rows);
+        done++; lenSum += r.length; maxLen = Math.max(maxLen, r.length);
+        deaths += r.deaths; if (r.won) wins++; msSum += r.avgMs;
+        arenaBar.style.width = Math.round((done / total) * 100) + '%';
+        arenaStatus.textContent = 'Running 1P ' + done + ' / ' + total + '...';
+        arenaResults.innerHTML =
+          '<div class="lab-kv"><span>Completed</span><span>' + done + ' / ' + total + '</span></div>' +
+          '<div class="lab-kv"><span>Avg Length</span><span>' + (lenSum / done).toFixed(1) + '</span></div>' +
+          '<div class="lab-kv"><span>Max Length</span><span>' + maxLen + '</span></div>' +
+          '<div class="lab-kv"><span>Deaths</span><span>' + deaths + ' / ' + done + '</span></div>' +
+          (diff === 0 ? '<div class="lab-kv"><span>Board Cleared</span><span>' + wins + ' / ' + done + '</span></div>' : '') +
+          '<div class="lab-kv"><span>Avg Decision</span><span>' + (msSum / done).toFixed(3) + ' ms</span></div>';
+        if (done < total) setTimeout(next1P, 12);
+        else { arenaRunBtn.disabled = false; arenaStopBtn.disabled = true; arenaStatus.textContent = 'Completed ' + total + ' runs.'; }
+      }
+      setTimeout(next1P, 12);
+    } else {
+      let rosterIds, benchObs = 0;
+      if (mode === 'multi-current') {
+        rosterIds = (modes[2].getRoster ? modes[2].getRoster() : ['optimal', 'hard']).map(r => (r.startsWith('human') ? 'optimal' : r));
+        benchObs = modes[2].getObstacles ? modes[2].getObstacles() : 0;
+      } else if (mode === 'multi-ladder') rosterIds = ['easy', 'medium', 'hard', 'optimal'];
+      else if (mode === 'multi-opt-hard') rosterIds = ['optimal', 'hard'];
+      else rosterIds = ['optimal', 'medium'];
+
+      const N = rosterIds.length;
+      const wins = new Array(N).fill(0), lenSum = new Array(N).fill(0), dSum = new Array(N).fill(0), msSum = new Array(N).fill(0);
+      let done = 0, draws = 0;
+      const bCols = N > 2 ? 50 : 44, bRows = N > 2 ? 28 : 26;
+
+      function nextMulti() {
+        if (token !== arenaToken) return;
+        const r = window.SnakeAI.runSingleMultiBench(rosterIds, 900, bCols, bRows, benchObs);
+        done++;
+        if (r.winner >= 0) wins[r.winner]++; else draws++;
+        for (let i = 0; i < N; i++) { lenSum[i] += r.lengths[i]; dSum[i] += r.deaths[i]; msSum[i] += r.avgMs[i]; }
+        arenaBar.style.width = Math.round((done / total) * 100) + '%';
+        arenaStatus.textContent = 'Running match ' + done + ' / ' + total + ' (90s sim each)...';
+        arenaResults.innerHTML = '<table class="lab-table"><thead><tr><th>Snake</th><th>Wins</th><th>Len</th><th>Dth</th><th>ms</th></tr></thead><tbody>' +
+          rosterIds.map((id, i) => '<tr><td>P' + (i + 1) + ' ' + id + '</td><td>' + wins[i] + '</td><td>' + (lenSum[i] / done).toFixed(1) + '</td><td>' + (dSum[i] / done).toFixed(1) + '</td><td>' + (msSum[i] / done).toFixed(2) + '</td></tr>').join('') +
+          '</tbody></table>' + (draws ? '<p class="lab-note">Draws: ' + draws + '</p>' : '');
+        if (done < total) setTimeout(nextMulti, 12);
+        else { arenaRunBtn.disabled = false; arenaStopBtn.disabled = true; arenaStatus.textContent = 'Completed ' + total + ' matches.'; }
+      }
+      setTimeout(nextMulti, 12);
+    }
+  });
+})();
+</script>
+</body></html>
