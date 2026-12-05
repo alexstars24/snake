@@ -1,5 +1,6 @@
 # CHANGELOG.md
 
+- 2026-12-05 · Antigravity · Added `README.md` with live link and overview, plus continuous touch-swipe and tap-to-start controls for 1P and Multiplayer in `Snake.html`.
 - 2026-12-05 · Antigravity · Added `index.html` entry redirect, stripped old saved-from local-path comment from `Snake.html`, made `alexstars24/snake` public and enabled GitHub Pages (`https://alexstars24.github.io/snake/`).
 - 2026-12-04 · Antigravity · Allowed protected snakes (`invuln > 0`) in Multiplayer to pass through obstacles as well as snakes (only walls kill), prevented 180° reversals during `Optimal` invuln sprint, initialized git repo and pushed to `alexstars24/snake`.
 - 2026-12-04 · Antigravity · Added configurable dynamic obstacles (`0–40` groups, 10-step head clearance) and 3-minute speed ramp (`10 → 14 cells/s` with live readout) to Multiplayer, plus full obstacle support across all 4 Multiplayer AI tiers and Arena.

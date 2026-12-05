@@ -12,7 +12,7 @@
 * { box-sizing:border-box; }
 html, body { width:100%; height:100%; margin:0; overflow:hidden; background:var(--black); }
 body { color:var(--white); font-family:Georgia,"Times New Roman",serif; overscroll-behavior:none; }
-canvas { position:fixed; inset:0; display:block; width:100%; height:100%; }
+canvas { position:fixed; inset:0; display:block; width:100%; height:100%; touch-action:none; -webkit-user-select:none; user-select:none; }
 #hud { position:fixed; display:flex; align-items:center; gap:28px; }
 #metrics { display:flex; align-items:baseline; gap:36px; margin-right:auto; }
 #hud-controls { display:flex; align-items:center; gap:24px; flex-shrink:0; margin-left:auto; }
@@ -288,7 +288,7 @@ try {
   </table>
   <div class="shortcuts">
     <p><kbd>Space / R</kbd>Start, pause (except Timed) / reset</p>
-    <p><kbd>Arrows / WASD</kbd>Move</p>
+    <p><kbd>Arrows / WASD</kbd>Move (or swipe on touch screens)</p>
     <p><kbd>V / L</kbd>AI overlay / AI Lab</p>
     <p><kbd>F / Tab</kbd>Fullscreen / settings</p>
     <p><kbd>M / − +</kbd>Music / volume</p>
@@ -359,7 +359,7 @@ try {
   </div>
   <div class="shortcuts">
     <p><kbd>Space / R</kbd>Start, play again / reset</p>
-    <p><kbd>WASD / Arrows</kbd>Human 1 / Human 2</p>
+    <p><kbd>WASD / Arrows</kbd>Human 1 / Human 2 (swipe steers Human 1)</p>
     <p><kbd>V / L</kbd>AI overlay / AI Lab</p>
     <p><kbd>Pad</kbd>D-pad / stick, A start, LB RB slot</p>
     <p><kbd>F / Tab</kbd>Fullscreen / settings</p>
@@ -1302,6 +1302,40 @@ window.snakeLabState = {
       if (state==='running' && !ai1P && !event.repeat) queueDirection(directions[key]);
     }
   },true);
+
+  // Touch swipe controls (1P): continuous swipe steering + tap to start/resume
+  {
+    let tx = 0, ty = 0, swiped = false, lastDir = '', tracking = false;
+    const SWIPE_PX = 22;
+    canvas.addEventListener('touchstart', e => {
+      if (!active || settings.open || help.open || e.touches.length !== 1) { tracking = false; return; }
+      const t = e.touches[0];
+      tx = t.clientX; ty = t.clientY; swiped = false; lastDir = ''; tracking = true;
+    }, { passive: true });
+    canvas.addEventListener('touchmove', e => {
+      if (!tracking || !active || e.touches.length !== 1) return;
+      e.preventDefault();
+      const t = e.touches[0];
+      const dx = t.clientX - tx, dy = t.clientY - ty;
+      if (dx * dx + dy * dy < SWIPE_PX * SWIPE_PX) return;
+      const dirKey = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'ArrowRight' : 'ArrowLeft') : (dy > 0 ? 'ArrowDown' : 'ArrowUp');
+      tx = t.clientX; ty = t.clientY; swiped = true;
+      if (dirKey === lastDir) return;
+      lastDir = dirKey;
+      if (state === 'ready') { audio.unlock(); setState('running'); }
+      if (state === 'running' && !ai1P) queueDirection(directions[dirKey]);
+    }, { passive: false });
+    canvas.addEventListener('touchend', e => {
+      if (!tracking || !active) return;
+      tracking = false;
+      if (!swiped) {
+        audio.unlock();
+        if (state === 'ready' || state === 'over' || state === 'won') reset(true);
+        else if (state === 'paused' && canPause()) setState(pausedPhase);
+      }
+    }, { passive: true });
+    canvas.addEventListener('touchcancel', () => { tracking = false; }, { passive: true });
+  }
   window.addEventListener('blur',autoPause);
   document.addEventListener('visibilitychange',() => { if (document.hidden) autoPause(); else audio.sync(); });
   window.addEventListener('resize',resize);
@@ -2368,6 +2402,36 @@ window.snakeLabState = {
       }
     }
   });
+
+  // Touch swipe controls (Multi): continuous swipe steers Human 1 + tap starts/restarts
+  {
+    let tx = 0, ty = 0, swiped = false, lastDir = '', tracking = false;
+    const SWIPE_PX = 22;
+    canvas.addEventListener('touchstart', e => {
+      if (!active || settings.open || help.open || e.touches.length !== 1) { tracking = false; return; }
+      const t = e.touches[0];
+      tx = t.clientX; ty = t.clientY; swiped = false; lastDir = ''; tracking = true;
+    }, { passive: true });
+    canvas.addEventListener('touchmove', e => {
+      if (!tracking || !active || e.touches.length !== 1) return;
+      e.preventDefault();
+      const t = e.touches[0];
+      const dx = t.clientX - tx, dy = t.clientY - ty;
+      if (dx * dx + dy * dy < SWIPE_PX * SWIPE_PX) return;
+      const dirName = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+      tx = t.clientX; ty = t.clientY; swiped = true;
+      if (dirName === lastDir) return;
+      lastDir = dirName;
+      const idx = roster.indexOf('human-wasd');
+      if (idx >= 0 && (state === 'running' || state === 'countdown')) queueDirection(idx, dirName);
+    }, { passive: false });
+    canvas.addEventListener('touchend', () => {
+      if (!tracking || !active) return;
+      tracking = false;
+      if (!swiped && (state === 'ready' || state === 'over')) startOrRestart();
+    }, { passive: true });
+    canvas.addEventListener('touchcancel', () => { tracking = false; }, { passive: true });
+  }
   document.addEventListener('visibilitychange',() => audio.sync());
   document.addEventListener('fullscreenchange',resize);
   addEventListener('resize', resize);

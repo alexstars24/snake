@@ -25,5 +25,5 @@ A dark-serif browser Snake game ([Snake.html](Snake.html), with [index.html](ind
 
 ## Current status
 - Built `ai-engine.js` and integrated 1P AI, 2–12 snake Multiplayer (0–40 dynamic obstacles, 10→14 cells/s speed ramp, protected pass-through for snakes and obstacles), overlay visualization, and AI Lab into `Snake.html`.
-- Public GitHub repo `alexstars24/snake` (`main`), deployed on GitHub Pages at `https://alexstars24.github.io/snake/`.
+- Public GitHub repo `alexstars24/snake` (`main`), deployed on GitHub Pages at `https://alexstars24.github.io/snake/`, with `README.md` and touch swipe controls for mobile.
 - Verified algorithm benchmarks, invulnerability pass-through unit tests, syntax, `file://` compatibility, and DOM ID integrity in Node.js. Live browser visual check is pending (built-in webview was unavailable during build).
