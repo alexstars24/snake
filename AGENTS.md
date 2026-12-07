@@ -24,6 +24,6 @@ A dark-serif browser Snake game ([Snake.html](Snake.html), with [index.html](ind
 - Do not replace exact graph/game-tree solvers with end-to-end RL: Snake's fatal constraint is global graph connectivity, where search algorithms are both faster and orders of magnitude stronger.
 
 ## Current status
-- Built `ai-engine.js` and integrated 1P AI, 2–12 snake Multiplayer (0–40 dynamic obstacles, 10→14 cells/s speed ramp, protected pass-through for snakes and obstacles), overlay visualization, and AI Lab into `Snake.html`.
+- Built `ai-engine.js` and integrated 1P AI, 2–12 snake Multiplayer (0–40 dynamic obstacles, 10→14 cells/s speed ramp, protected pass-through for snakes and obstacles, stable two-row Multi HUD with adaptive scoreboard grid, fast typed-array respawn planner `window.snakePlaceBody`), overlay visualization, and AI Lab into `Snake.html`.
 - Public GitHub repo `alexstars24/snake` (`main`), deployed on GitHub Pages at `https://alexstars24.github.io/snake/`, with `README.md` and touch swipe controls for mobile.
-- Verified algorithm benchmarks, invulnerability pass-through unit tests, syntax, `file://` compatibility, and DOM ID integrity in Node.js. Live browser visual check is pending (built-in webview was unavailable during build).
+- Verified algorithm benchmarks, invulnerability pass-through unit tests, respawn planner speed (~0.37 ms avg across 200 crowded boards), syntax, `file://` compatibility, and DOM ID integrity in Node.js. Live browser visual check is pending (built-in webview fails with `ISOLATED_WORLD_UNAVAILABLE`).
