@@ -941,8 +941,11 @@
     return { minX, maxX, minY, maxY, w, h, area: w * h, cx: (minX + maxX) * 0.5, cy: (minY + maxY) * 0.5 };
   }
 
-  function isWarningEdge(x, y, bm) {
-    return x === bm.minX || x === bm.maxX || y === bm.minY || y === bm.maxY;
+  function isWarningEdge(x, y, bm, sd) {
+    const dx = sd ? sd.dx : 1;
+    const dy = sd ? sd.dy : 1;
+    return (dx > 0 && (x < bm.minX + dx || x > bm.maxX - dx)) ||
+           (dy > 0 && (y < bm.minY + dy || y > bm.maxY - dy));
   }
 
   // Non-monotonic Survival food utility: urgent when hungry/short, tapers smoothly at safe reserve,
@@ -976,7 +979,7 @@
   }
 
   function chooseMultiMedium(state, meIdx) {
-    const { cols, rows, players, foods, obstacles, bounds, shrinkSoon, mode } = state;
+    const { cols, rows, players, foods, obstacles, bounds, shrinkSoon, shrinkDelta, mode } = state;
     const me = players[meIdx];
     const mem = getAIMem(me);
     const isSurvival = mode === 'survival';
@@ -993,7 +996,7 @@
       const path = bfsPath(cols, rows, hx, hy, foods, perceived, null);
       if (path && path.length) {
         const first = path[0];
-        if (!(shrinkSoon && isWarningEdge(first.x, first.y, bm))) {
+        if (!(shrinkSoon && isWarningEdge(first.x, first.y, bm, shrinkDelta))) {
           const ff = floodFill(cols, rows, first.x, first.y, perceived, minSpace + 6, -1, false, false);
           if (ff.count >= minSpace) {
             const moveDir = [first.x - hx, first.y - hy];
@@ -1001,7 +1004,7 @@
             // Mild human turn cadence (18% chance to hold straight 1 extra tick when safe and not adjacent to food)
             if (!isStraight && path.length > 2 && Math.random() < 0.18) {
               const sx = hx + me.dir[0], sy = hy + me.dir[1];
-              if (sx >= 0 && sx < cols && sy >= 0 && sy < rows && !perceived[sy * cols + sx] && !(shrinkSoon && isWarningEdge(sx, sy, bm))) {
+              if (sx >= 0 && sx < cols && sy >= 0 && sy < rows && !perceived[sy * cols + sx] && !(shrinkSoon && isWarningEdge(sx, sy, bm, shrinkDelta))) {
                 const sff = floodFill(cols, rows, sx, sy, perceived, minSpace + 4, -1, false, false);
                 if (sff.count >= minSpace) {
                   return { dir: me.dir, intent: 'BFS chase', debug: { head: me.body[0], path, safeCount: sff.count } };
@@ -1027,7 +1030,7 @@
       const ff = floodFill(cols, rows, nx, ny, perceived, Math.max(me.body.length + 10, 40), -1, false, false);
       const dFood = nearest ? manhattan(nx, ny, nearest.x, nearest.y) : 0;
       const ate = bloatedSurvival && foods.some(f => f.x === nx && f.y === ny);
-      const warnPen = (shrinkSoon && isWarningEdge(nx, ny, bm)) ? 420 : 0;
+      const warnPen = (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta)) ? 420 : 0;
       const sc = ff.count * 20 - (bloatedSurvival ? (ate ? 300 : 0) : dFood * 4) - warnPen;
       if (!best || sc > best.sc) best = { dir: cands[i], sc, count: ff.count, nx, ny };
     }
@@ -1298,7 +1301,7 @@
   // In Survival mode, switches from Voronoi food race to tail-safe space conservation once hunger buffer is full.
   // Leaves multi-food Bellman tours, deliberate opponent wall-off squeezing, Alpha-Beta trapping, and shield sprints to Optimal.
   function chooseMultiHard(state, meIdx) {
-    const { cols, rows, players, foods, obstacles, bounds, shrinkSoon, decaySoon, decayInterval, decayAmount, mode } = state;
+    const { cols, rows, players, foods, obstacles, bounds, shrinkSoon, shrinkDelta, decaySoon, decayInterval, decayAmount, mode } = state;
     const me = players[meIdx];
     const isFFA = players.length >= 3;
     const isSurvival = mode === 'survival';
@@ -1337,7 +1340,7 @@
       if (path && path.length) {
         const first = path[0];
         const fi = first.y * cols + first.x;
-        if (!oppNext.has(fi) && !(shrinkSoon && isWarningEdge(first.x, first.y, bm))) {
+        if (!oppNext.has(fi) && !(shrinkSoon && isWarningEdge(first.x, first.y, bm, shrinkDelta))) {
           const ff = floodFill(cols, rows, first.x, first.y, lethalMe, minSpace + 8, tailIdx, false, false);
           if (ff.count >= minSpace || ff.reachedTarget) {
             return {
@@ -1361,7 +1364,7 @@
       const dCenter = Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy);
       const ate = skipFood && foods.some(f => f.x === nx && f.y === ny);
       const safeBonus = (ff.count >= minSpace || ff.reachedTarget) ? 1200 : 0;
-      const warnPen = (shrinkSoon && isWarningEdge(nx, ny, bm)) ? 900 : 0;
+      const warnPen = (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta)) ? 900 : 0;
       const score = safeBonus + ff.count * 22 + (ff.reachedTarget ? 280 : 0)
         - (oppNext.has(ny * cols + nx) ? 750 : 0)
         - warnPen
@@ -1757,7 +1760,7 @@
       }
       if (exits === 0) score -= deathCost * 0.95;
       else if (exits === 1 && myFF.count < 28 && !myFF.reachedTarget) score -= isSurvival ? 1200 : 280;
-      if (modeCtx && modeCtx.shrinkSoon && isWarningEdge(mh.x, mh.y, bm)) score -= 2200;
+      if (modeCtx && modeCtx.shrinkSoon && isWarningEdge(mh.x, mh.y, bm, modeCtx.shrinkDelta)) score -= 2200;
       if (pliesElapsed <= 1 && oppDangerAll && oppDangerAll[mIdx]) {
         score -= isSurvival ? 650 : 240;
       } else if (N >= 3) {
@@ -1975,7 +1978,7 @@
   }
 
   function chooseMultiOptimal(state, meIdx) {
-    const { cols, rows, players, foods, timeLeft, obstacles, stepMs, bounds, shrinkSoon, decaySoon, decayInterval, decayAmount, mode } = state;
+    const { cols, rows, players, foods, timeLeft, obstacles, stepMs, bounds, shrinkSoon, shrinkDelta, decaySoon, decayInterval, decayAmount, mode } = state;
     const dt = stepMs || 100;
     const me = players[meIdx];
     const N = players.length;
@@ -2050,7 +2053,7 @@
     }
 
     const modeCtx = {
-      isSurvival, bm, shrinkSoon: !!shrinkSoon,
+      isSurvival, bm, shrinkSoon: !!shrinkSoon, shrinkDelta: shrinkDelta || null,
       deathCost, killReward,
       foodScale: survFood.foodScale,
       eatBonus: survFood.eatBonus,
@@ -2183,7 +2186,7 @@
         else if (exits === 1 && bestExit2 === 0) score -= deathCost * 0.88;
         else if (exits === 1 && myFF.count < 26 && !myFF.reachedTarget) score -= isSurvival ? 1100 : 220;
         if (oppDangerAll[ny * cols + nx]) score -= isSurvival ? 2800 : 1800;
-        if (shrinkSoon && isWarningEdge(nx, ny, bm)) score -= 2400;
+        if (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta)) score -= 2400;
 
         // Deliberate opponent wall-off & restriction in Survival (and close Timed approaches)
         let squeezing = false;
@@ -2620,19 +2623,31 @@
     }
   }
 
-  // Headless Survival match benchmark (exact game rules: hearts, uniform 15s grace + global decay, shrinking border, 3+ corpse drops)
+  // Headless Survival match benchmark (exact game rules: hearts, uniform 15s grace + global decay, true square 10×10 shrinking border, Sudden Death escalation, 3+ corpse drops)
   function runSingleSurvivalBench(engineIds, opts) {
     const o = opts || {};
     const N = engineIds.length;
     const c = o.cols || 48, r = o.rows || 28;
-    const maxTicks = o.maxTicks || 2400; // up to 4 min cap
+    const maxTicks = o.maxTicks || 4200; // up to ~5.5 min cap
     const heartsInit = o.hearts || 3;
-    const decayInterval = o.decayInterval !== undefined ? o.decayInterval : 9000;
-    const decayAmount = o.decayAmount !== undefined ? o.decayAmount : 2;
-    const decayGrace = o.decayGrace !== undefined ? o.decayGrace : 15000;
+    const DECAY_MAP = {
+      off: null,
+      easy:   { grace: 15000, interval: 14000, amount: 2 },
+      normal: { grace: 15000, interval: 9000,  amount: 2 },
+      hard:   { grace: 15000, interval: 4000,  amount: 1 }
+    };
+    let baseDecay = null;
+    if (typeof o.decay === 'string' && (o.decay in DECAY_MAP)) {
+      baseDecay = DECAY_MAP[o.decay];
+    } else if (o.decayInterval !== undefined) {
+      baseDecay = o.decayInterval > 0 ? { grace: o.decayGrace !== undefined ? o.decayGrace : 15000, interval: o.decayInterval, amount: o.decayAmount !== undefined ? o.decayAmount : 2 } : null;
+    } else {
+      baseDecay = DECAY_MAP.normal;
+    }
     const shrinkOn = o.shrink !== undefined ? !!o.shrink : true;
-    const obstacleCount = o.obstacleCount || 0;
-    const maxInset = Math.max(0, Math.floor((Math.min(c, r) - 10) / 2));
+    const obstacleCount = o.obstacleCount !== undefined ? o.obstacleCount : (o.obsCount || 0);
+    const maxSX = Math.max(0, Math.floor((c - 10) / 2));
+    const maxSY = Math.max(0, Math.floor((r - 10) / 2));
 
     const players = [];
     for (let i = 0; i < N; i++) {
@@ -2669,19 +2684,38 @@
       }
     }
 
-    let shrinkInset = 0, shrinkLeft = (shrinkOn && maxInset > 0) ? 30000 : 0;
-    let decayPhase = decayInterval > 0 ? 'grace' : 'off';
-    let decayLeft = decayInterval > 0 ? decayGrace : 0;
-    let nextRank = N;
-    const inLive = (x, y) => x >= shrinkInset && x <= c - 1 - shrinkInset && y >= shrinkInset && y <= r - 1 - shrinkInset;
-    const liveB = () => ({ minX: shrinkInset, maxX: c - 1 - shrinkInset, minY: shrinkInset, maxY: r - 1 - shrinkInset });
+    let shrinkX = 0, shrinkY = 0;
+    const canShrink = () => shrinkOn && (shrinkX < maxSX || shrinkY < maxSY);
+    const nextShrinkDelta = () => {
+      const remX = Math.max(0, maxSX - shrinkX), remY = Math.max(0, maxSY - shrinkY);
+      const dy = remY > 0 ? 1 : 0;
+      const dx = remX > 0 ? (remX > remY ? Math.min(2, remX) : 1) : 0;
+      return { dx, dy };
+    };
+    let shrinkLeft = canShrink() ? 30000 : 0;
+    let decayPhase = baseDecay ? 'grace' : 'off';
+    let decayLeft = baseDecay ? baseDecay.grace : 0;
+    let sdStart = -1, matchTime = 0, nextRank = N;
+    const inLive = (x, y) => x >= shrinkX && x <= c - 1 - shrinkX && y >= shrinkY && y <= r - 1 - shrinkY;
+    const liveB = () => ({ minX: shrinkX, maxX: c - 1 - shrinkX, minY: shrinkY, maxY: r - 1 - shrinkY });
+    const curDecayCfg = () => {
+      const inSD = sdStart >= 0;
+      const sdSec = inSD ? Math.max(0, (matchTime - sdStart) / 1000) : 0;
+      const mult = inSD ? (1 + 0.4 * Math.floor(sdSec / 15)) : 1;
+      if (baseDecay) {
+        const floorMs = baseDecay.amount >= 2 ? 2200 : 1400;
+        return { interval: Math.max(floorMs, Math.round(baseDecay.interval / mult)), amount: baseDecay.amount };
+      }
+      if (inSD) return { interval: Math.max(1400, Math.round(4000 / mult)), amount: 1 };
+      return null;
+    };
 
     const maxFoods = N <= 2 ? 4 : Math.min(14, N + 2);
     let foods = [];
     const randFreeLive = (taken) => {
       const free = [];
-      for (let y = shrinkInset; y <= r - 1 - shrinkInset; y++) {
-        for (let x = shrinkInset; x <= c - 1 - shrinkInset; x++) {
+      for (let y = shrinkY; y <= r - 1 - shrinkY; y++) {
+        for (let x = shrinkX; x <= c - 1 - shrinkX; x++) {
           if (!taken.has(x + ',' + y)) free.push({ x, y });
         }
       }
@@ -2696,12 +2730,12 @@
     };
     for (let k = 0; k < Math.min(N, maxFoods); k++) spawnF();
 
-    let nextFood = 25;
+    let nextFoodMs = 3000;
     const deaths = new Array(N).fill(0);
     const latSum = new Array(N).fill(0), latCnt = new Array(N).fill(0);
 
     const dropLoot = (body, cnt) => {
-      if (N <= 2 || cnt <= 0) return;
+      if (N <= 2 || cnt <= 0 || sdStart >= 0) return;
       const taken = new Set(obsSet);
       foods.forEach(f => taken.add(f.x + ',' + f.y));
       players.forEach(p => { if (p.alive) p.body.forEach(pt => taken.add(pt.x + ',' + pt.y)); });
@@ -2724,7 +2758,9 @@
       const oldBody = p.body.slice();
       p.alive = false;
       p.hearts = Math.max(0, p.hearts - 1);
-      p.nextLength = Math.max(2, p.body.length);
+      const b = liveB();
+      const area = Math.max(1, (b.maxX - b.minX + 1) * (b.maxY - b.minY + 1));
+      p.nextLength = Math.max(2, Math.min(p.body.length, Math.max(2, Math.floor(area * 0.25))));
       const cnt = p.body.length <= 2 ? 1 : 2;
       if (p.hearts === 0) { p.eliminated = true; p.rank = nextRank--; p.respawnIn = 0; }
       else p.respawnIn = 3000;
@@ -2734,22 +2770,39 @@
     let ticksRun = 0;
     for (let t = 0; t < maxTicks; t++) {
       ticksRun = t + 1;
-      const dt = 100;
-      const bounds = liveB();
-      const shrinkSoon = shrinkOn && shrinkInset < maxInset && shrinkLeft > 0 && shrinkLeft <= 3000;
-      const decaySoon = decayPhase === 'active' && decayLeft <= Math.min(3500, decayInterval * 0.65);
+      const spd = Math.min(14, 10 + Math.floor((matchTime / 180000) * 5));
+      const dt = 1000 / spd;
+      matchTime += dt;
 
-      nextFood--;
-      if (nextFood <= 0) {
-        nextFood = 20 + Math.floor(Math.random() * 28);
-        if (foods.length < maxFoods && Math.random() < (1 - foods.length / maxFoods)) spawnF();
+      if (sdStart < 0 && ((shrinkOn && !canShrink()) || (!shrinkOn && matchTime >= 120000))) {
+        sdStart = matchTime;
+        if (decayPhase === 'off') { decayPhase = 'active'; decayLeft = 4000; }
+        if (foods.length > 1) foods.length = 1;
+      }
+
+      const bounds = liveB();
+      const shrinkSoon = canShrink() && shrinkLeft > 0 && shrinkLeft <= 3000;
+      const shrinkDelta = shrinkSoon ? nextShrinkDelta() : null;
+      const dc = curDecayCfg();
+      const decaySoon = !!(dc && decayPhase === 'active' && decayLeft <= Math.min(3500, dc.interval * 0.65));
+
+      nextFoodMs -= dt;
+      if (nextFoodMs <= 0) {
+        if (sdStart >= 0) {
+          nextFoodMs = 2600 + Math.random() * 1400;
+          if (foods.length < 1) spawnF();
+        } else {
+          nextFoodMs = 2000 + Math.random() * 3000;
+          if (foods.length < maxFoods && Math.random() < (1 - foods.length / maxFoods)) spawnF();
+        }
       }
 
       const info = players.map((p, i) => {
         if (!p.alive) return null;
         const res = chooseMulti(engineIds[i], {
           cols: c, rows: r, players, foods, obstacles, timeLeft: 999999, stepMs: dt,
-          bounds, shrinkSoon, decaySoon, decayInterval, decayAmount, mode: 'survival'
+          bounds, shrinkSoon, shrinkDelta, decaySoon,
+          decayInterval: dc ? dc.interval : 0, decayAmount: dc ? dc.amount : 0, mode: 'survival'
         }, i, null);
         p.dir = res.dir;
         latSum[i] += res.latencyMs; latCnt[i]++;
@@ -2791,29 +2844,30 @@
         } else p.body.pop();
       }
       if (eatenIndices.size) foods = foods.filter((_, idx) => !eatenIndices.has(idx));
-      if (!foods.length) spawnF();
+      if (!foods.length && sdStart < 0) spawnF();
 
       // Global Decay pulse
-      if (decayPhase !== 'off') {
+      if (dc && decayPhase !== 'off') {
         decayLeft -= dt;
         if (decayPhase === 'grace' && decayLeft <= 0) {
-          decayPhase = 'active'; decayLeft += decayInterval;
+          decayPhase = 'active'; decayLeft += dc.interval;
         } else if (decayPhase === 'active' && decayLeft <= 0) {
-          decayLeft += decayInterval;
+          decayLeft += dc.interval;
           for (let i = 0; i < N; i++) {
             const p = players[i];
             if (!p.alive || p.invuln > 0) continue;
-            if (p.body.length > 2) p.body.length -= Math.min(decayAmount, p.body.length - 2);
+            if (p.body.length > 2) p.body.length -= Math.min(dc.amount, p.body.length - 2);
             else killP(p, i);
           }
         }
       }
-      // Border Shrink
-      if (shrinkOn && shrinkInset < maxInset && shrinkLeft > 0) {
+      // True square Border Shrink
+      if (canShrink() && shrinkLeft > 0) {
         shrinkLeft -= dt;
         if (shrinkLeft <= 0) {
-          shrinkInset++;
-          shrinkLeft = shrinkInset < maxInset ? 15000 : 0;
+          const d = nextShrinkDelta();
+          shrinkX += d.dx; shrinkY += d.dy;
+          shrinkLeft = canShrink() ? 15000 : 0;
           foods = foods.filter(f => inLive(f.x, f.y));
           obstacles = obstacles.filter(ob => ob.cells.every(pt => inLive(pt.x, pt.y)));
           obsSet.clear();
@@ -2821,7 +2875,7 @@
           for (let i = 0; i < N; i++) {
             if (players[i].alive && !inLive(players[i].body[0].x, players[i].body[0].y)) killP(players[i], i);
           }
-          if (!foods.length) spawnF();
+          if (!foods.length && sdStart < 0) spawnF();
         }
       }
 
@@ -2858,6 +2912,10 @@
     }
     return {
       winner,
+      finished: remaining.length <= 1,
+      singleSurvivor: remaining.length === 1,
+      timeMs: Math.round(matchTime),
+      suddenDeath: sdStart >= 0,
       ticks: ticksRun,
       hearts: players.map(p => p.hearts),
       lengths: players.map(p => p.alive ? p.body.length : p.nextLength),
