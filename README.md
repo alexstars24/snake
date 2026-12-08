@@ -16,9 +16,9 @@ A minimal dark-serif browser Snake game with exact algorithmic AI solvers for 1P
 - **Match rules:** Configurable `1–60` minute timed match (default `3` min, pausable) ramping steadily from `10` to `14` cells/s, configurable dynamic obstacles (`0–40` groups, 10-step head clearance), `20%` length penalty on crash (`2` per `10` length, min `2`, floor `2`) + 3 s respawn + 2 s protection (protected snakes pass through snakes and obstacles; only walls kill), `0` penalty on head-on collisions, and in `3+` snake matches the lost length drops as contestable food along the fallen snake's body (no drops in `2`-snake matches).
 - **Four calibrated AI tiers:**
   - `Easy`: ~200 ms reaction lag to cut-offs, loose target lock, and turn overshoot.
-  - `Medium`: ~100 ms cut-off lag, local Manhattan nearest-food chase, and small-pocket filtering.
-  - `Hard`: 0 ms reflex, global BFS, flood-fill space checks, and 1-step head-on avoidance.
-  - `Optimal`: multi-snake Voronoi territory evaluation, 2-food chaining, 2-ply simultaneous clash Minimax, chamber cut-offs, and invulnerability sprints.
+  - `Medium`: ~100 ms cut-off lag, obstacle-aware BFS, and basic pocket check.
+  - `Hard`: 0 ms reflex, global BFS, flood-fill safety, and head-on avoidance.
+  - `Optimal`: Bellman-discounted 4-food/corpse-trail tours, 4-ply simultaneous Alpha-Beta Minimax, multi-opponent threat tracking, time-aware release-grid safety, chamber cut-off trapping, and safe-landing shield sprints.
 
 ### AI Lab & Vision Overlay
 - Press `V` to toggle canvas overlays (Hamiltonian cycle, planned paths, reachable space / Voronoi territory).

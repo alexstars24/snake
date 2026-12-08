@@ -506,10 +506,10 @@ try {
   <section class="rules-sec">
     <h2>AI Tiers</h2>
     <div class="rules-tiers" aria-label="AI tiers">
-      <div><b>Easy</b>~200 ms reaction delay to cut-offs, loose target lock and overshoots.</div>
-      <div><b>Medium</b>~100 ms delay, chases nearest food with basic dead-end checks.</div>
-      <div><b>Hard</b>0 ms reflexes, global shortest path, space check and head-on avoidance.</div>
-      <div><b>Optimal</b>Voronoi territory, 2-food chaining, Minimax lookahead, trapping and shield rush.</div>
+      <div><b>Easy</b>~200 ms cut-off delay, loose target lock and turn overshoots.</div>
+      <div><b>Medium</b>~100 ms delay, obstacle-aware BFS and basic pocket check.</div>
+      <div><b>Hard</b>0 ms reflexes, global BFS, space safety and head-on dodge.</div>
+      <div><b>Optimal</b>Bellman 4-food/corpse tours, 4-ply Alpha-Beta Minimax, multi-opponent tracking, time-aware safety, chamber traps &amp; safe-landing shield.</div>
     </div>
   </section>
   <section class="rules-sec">

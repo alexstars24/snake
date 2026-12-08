@@ -12,9 +12,9 @@ A dark-serif browser Snake game ([Snake.html](Snake.html), with [index.html](ind
   - Configurable `1–60` minute timed match (default `3` min, slider + direct numeric input, persisted in `snake-multi-config-v1`, pausable across all modes) with speed ramping from `10` to `14` cells/s (`+1 cell/s` every 20% of match duration), configurable dynamic obstacles (`0–40` groups, matching 1P's 1–3 cell shapes and 10-step head clearance), up to `4` foods in 2-snake matches (scaling up to `14` for more snakes), `20%` length penalty (`2` per `10` length, min `2`, floor `2`) + 3 s respawn + 2 s protection on crash (protected snakes pass through snakes and obstacles; only walls kill), `0` penalty on head-on collisions; in `3+` snake matches lost length drops as contestable food (`1` per `2` length lost) along the fallen body (no drops in `2`-snake matches).
   - Four distinctly calibrated AI tiers:
     - `Easy`: ~200 ms (2-tick) reaction lag to opponent cut-offs, loose target lock, straight-line drift/overshoot (beginner-friendly and killable by human cut-offs).
-    - `Medium`: ~100 ms (1-tick) cut-off lag, Manhattan nearest-food chase, small 14-cell pocket check, modest turn cadence.
-    - `Hard`: 0 ms reflex, exact BFS + flood-fill + 1-step head-on avoidance + Manhattan food contest filter (no Voronoi, no Minimax, no invuln rush).
-    - `Optimal`: multi-snake Voronoi + 2-food cluster chaining + 2-ply simultaneous clash Minimax (within distance 5) + chamber cut-off trapping + invulnerability sprint.
+    - `Medium`: ~100 ms (1-tick) cut-off lag, obstacle-aware BFS to nearest food + 18-cell pocket check.
+    - `Hard`: 0 ms reflex, global BFS + flood-fill safety + 1-step head-on avoidance + Manhattan food contest (no Voronoi, Bellman tours, Minimax trapping, or shield rush).
+    - `Optimal`: Bellman-discounted (`γ = 0.92`, exact 20% crash + corpse-loot economics) 4-food/corpse-trail BFS tours + 4-ply simultaneous Alpha-Beta Minimax + multi-opponent threat tracking (up to 3 nearby snakes) + time-aware release-grid flood-fill + chamber cut-off trapping + safe-landing shield sprints + endgame lockdown.
 - **AI Lab (`L`) and Vision Overlay (`V`)**:
   - Live telemetry (solver, intent, Voronoi territory %, decision latency in ms), toggleable canvas overlays (Hamiltonian cycle, planned paths, reachable/Voronoi cells), and a headless multi-match Arena benchmark runner.
 
