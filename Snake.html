@@ -180,16 +180,17 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2 { displa
 .setup-slider:disabled { cursor:default; }
 #actions { display:flex; align-items:center; gap:12px; flex-shrink:0; }
 #multi-players { display:grid; grid-template-columns:repeat(var(--cols,2), minmax(0,1fr)); gap:8px; }
-.m-card { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0;
+.m-card { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; overflow:hidden;
   padding:5px 10px 5px 9px; border-left:2px solid var(--snake-color,var(--white));
   background:rgba(255,255,255,.022); transition:opacity .18s, background-color .18s; }
 .m-card.leading { background:rgba(255,255,255,.052); }
 .m-card.dim { opacity:.42; }
-.m-meta { display:flex; flex-direction:column; gap:2px; min-width:0; overflow:hidden; }
-.m-head { display:flex; align-items:baseline; gap:6px; min-width:0; white-space:nowrap; }
+.m-meta { display:flex; flex-direction:column; gap:2px; min-width:0; flex:1 1 auto; overflow:hidden; }
+.m-head { display:flex; align-items:baseline; gap:5px; min-width:0; overflow:hidden; white-space:nowrap; }
 .m-name { font-size:12px; color:#dedbd2; flex-shrink:0; }
 .m-role { font-size:11px; color:#77766f; overflow:hidden; text-overflow:ellipsis; }
-.m-tier { border:1px solid #3c3c38; background:transparent; color:var(--white);
+.m-tier { border:1px solid #3c3c38; background:transparent; color:var(--white); min-width:0; max-width:100%;
+  overflow:hidden; text-overflow:ellipsis;
   padding:0 5px 1px; font:11px Georgia,"Times New Roman",serif; cursor:pointer; white-space:nowrap;
   transition:border-color .15s, background-color .15s; }
 .m-tier::after { content:" ▾"; color:#77766f; font-size:10px; }
@@ -205,23 +206,24 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2 { displa
   color:var(--snake-color,var(--white)); font-variant-numeric:lining-nums tabular-nums;
   letter-spacing:-.04em; user-select:none; flex-shrink:0; }
 #multi-players[data-density="medium"] { gap:6px; }
-#multi-players[data-density="medium"] .m-card { padding:4px 8px 4px 7px; }
+#multi-players[data-density="medium"] .m-card { padding:4px 8px 4px 7px; gap:6px; }
 #multi-players[data-density="medium"] .m-len { font-size:clamp(20px,2.7vh,26px); }
 #multi-players[data-density="compact"] { gap:5px 6px; }
-#multi-players[data-density="compact"] .m-card { padding:3px 7px 3px 6px; }
+#multi-players[data-density="compact"] .m-card { padding:3px 7px 3px 6px; gap:5px; }
 #multi-players[data-density="compact"] .m-name { font-size:11px; }
 #multi-players[data-density="compact"] .m-tier { font-size:10px; padding:0 4px; }
 #multi-players[data-density="compact"] .m-tier:disabled { padding:0; }
 #multi-players[data-density="compact"] .m-status { font-size:10px; height:12px; line-height:12px; }
-#multi-players[data-density="compact"] .m-len { font-size:clamp(18px,2.2vh,22px); }
+#multi-players[data-density="compact"] .m-len { font-size:clamp(17px,2.1vh,21px); }
 @media (max-width:960px) {
   .multi-bar { gap:8px 12px; }
   #multi-setup { order:3; width:100%; justify-content:space-between; gap:8px 12px; }
+  #multi-players[data-density="compact"] { grid-template-columns:repeat(4, minmax(0,1fr)); }
 }
 @media (max-width:640px) {
-  #multi-players { grid-template-columns:repeat(2, minmax(0,1fr)); gap:6px; }
+  #multi-players, #multi-players[data-density="compact"] { grid-template-columns:repeat(2, minmax(0,1fr)); gap:6px; }
   .m-card { padding:4px 7px; }
-  .m-len { font-size:22px; }
+  .m-len { font-size:20px; }
 }
 @media (max-width:520px) {
   #multi-setup .hud-sep { display:none; }
@@ -241,28 +243,40 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2 { displa
 @media (min-width:600px) { #help2 .shortcuts { display:grid; grid-template-columns:1fr 1fr; column-gap:24px; row-gap:3px; } }
 @media (max-width:599px) { #help2 { padding:22px; } }
 /* AI Lab drawer (non-blocking, dark serif matching dialogs) */
-#ai-lab { position:fixed; top:16px; right:16px; bottom:16px; width:min(340px,calc(100vw - 32px)); z-index:20;
-  display:flex; flex-direction:column; border:1px solid #484844; background:rgba(17,17,16,.96);
+#ai-lab { position:fixed; top:16px; right:16px; bottom:16px; width:min(372px,calc(100vw - 32px)); z-index:20;
+  display:flex; flex-direction:column; border:1px solid #484844; background:rgba(17,17,16,.97);
+  box-shadow:0 16px 40px rgba(0,0,0,.65);
   color:var(--white); padding:20px 22px; overflow-y:auto; backdrop-filter:blur(6px); }
 #ai-lab[hidden] { display:none; }
-.lab-head { display:flex; align-items:baseline; justify-content:space-between; margin-bottom:14px; }
+.lab-head { display:flex; align-items:baseline; justify-content:space-between; margin-bottom:4px; }
 .lab-head h2 { margin:0; font-size:22px; font-weight:normal; }
+.lab-sub { margin:0 0 12px; font-size:11.5px; color:#8a8880; line-height:1.45; }
 #lab-close { border:0; background:transparent; color:#bdbbb3; font:22px Georgia,"Times New Roman",serif; cursor:pointer; padding:0 0 0 12px; }
 #lab-close:hover { color:var(--white); }
-.lab-tabs { display:flex; gap:18px; border-bottom:1px solid var(--line); margin-bottom:16px; }
+.lab-tabs { display:flex; gap:18px; border-bottom:1px solid var(--line); margin-bottom:14px; }
 .lab-tabs button { border:0; border-bottom:2px solid transparent; background:transparent; color:#77766f;
-  padding:6px 0 8px; margin-bottom:-1px; font:14px Georgia,"Times New Roman",serif; cursor:pointer; }
+  padding:6px 0 8px; margin-bottom:-1px; font:13.5px Georgia,"Times New Roman",serif; cursor:pointer; }
 .lab-tabs button.active { color:var(--white); border-bottom-color:var(--white); }
 .lab-section { margin-bottom:16px; }
-.lab-section h3 { margin:0 0 8px; font-size:12px; font-weight:normal; color:#9b9991; letter-spacing:.03em; text-transform:uppercase; }
-.lab-check { display:flex; align-items:center; justify-content:space-between; padding:6px 0; font-size:14px; color:#dedbd2; cursor:pointer; border-bottom:1px solid rgba(48,48,46,.55); }
-.lab-check input { accent-color:var(--orange); cursor:pointer; }
+.lab-section h3 { margin:0 0 8px; font-size:11px; font-weight:normal; color:#8a8880; letter-spacing:.05em; text-transform:uppercase; }
+.lab-check { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:7px 0;
+  font-size:13.5px; color:#dedbd2; cursor:pointer; border-bottom:1px solid rgba(48,48,46,.55); transition:opacity .15s; }
+.lab-check.sub { padding-left:10px; border-left:1px solid var(--line); }
+.lab-check.is-dim { opacity:.45; }
+.lab-check-text { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.lab-check-desc { font-size:11px; color:#8a8880; line-height:1.35; }
+.lab-check input { accent-color:var(--orange); cursor:pointer; margin-top:2px; flex-shrink:0; }
 .lab-table { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
-.lab-table th { color:#9b9991; font-weight:normal; text-align:left; padding:5px 4px; border-bottom:1px solid var(--line); }
-.lab-table td { padding:6px 4px; border-bottom:1px solid rgba(48,48,46,.5); }
+.lab-table th { color:#8a8880; font-weight:normal; text-align:left; padding:5px 4px; border-bottom:1px solid var(--line); }
+.lab-table td { padding:5px 4px; border-bottom:1px solid rgba(48,48,46,.5); white-space:nowrap; }
+.lab-table tr.is-top td { color:var(--white); background:rgba(255,255,255,.035); }
 .lab-table th:not(:first-child), .lab-table td:not(:first-child) { text-align:right; }
-.lab-kv { display:flex; justify-content:space-between; padding:5px 0; font-size:13px; border-bottom:1px solid rgba(48,48,46,.5); font-variant-numeric:tabular-nums; }
+.lab-table td.lab-act { text-align:left; color:#bdbbb3; max-width:92px; overflow:hidden; text-overflow:ellipsis; }
+.lab-table th.lab-act { text-align:left; }
+.lab-kv { display:flex; justify-content:space-between; gap:10px; padding:6px 0; font-size:13px; border-bottom:1px solid rgba(48,48,46,.5); font-variant-numeric:tabular-nums; }
 .lab-kv span:first-child { color:#9b9991; }
+.lab-spec { padding:7px 9px; margin:0 0 10px; background:rgba(255,255,255,.028); border-left:2px solid var(--line);
+  font-size:11.5px; color:#bdbbb3; line-height:1.45; }
 .lab-row { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
 .lab-select { flex:1; background:#181817; color:var(--white); border:1px solid var(--line); padding:6px 8px;
   font:13px Georgia,"Times New Roman",serif; }
@@ -271,7 +285,7 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2 { displa
 .lab-btn:hover:not(:disabled) { border-color:var(--white); }
 .lab-btn.primary { border-color:var(--orange); color:var(--orange); }
 .lab-btn:disabled { opacity:.45; cursor:default; }
-.lab-note { font-size:12px; color:#9b9991; line-height:1.5; margin:6px 0 0; }
+.lab-note { font-size:11.5px; color:#8a8880; line-height:1.48; margin:6px 0 0; }
 .lab-bar { height:2px; background:var(--line); margin:10px 0; overflow:hidden; }
 .lab-bar-fill { height:100%; width:0%; background:var(--orange); transition:width .1s; }
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation:none!important; transition:none!important; } }
@@ -497,48 +511,63 @@ try {
     <h2>AI Lab</h2>
     <button id="lab-close" type="button" aria-label="Close AI Lab">×</button>
   </div>
+  <p class="lab-sub">Inspect how the AI plans moves in real time, or run fast background AI benchmarks. Press L or Esc to close.</p>
   <div class="lab-tabs" role="tablist">
-    <button type="button" role="tab" data-lab-tab="inspect" class="active" aria-selected="true">Inspect</button>
-    <button type="button" role="tab" data-lab-tab="arena" aria-selected="false">Arena</button>
+    <button type="button" role="tab" data-lab-tab="inspect" class="active" aria-selected="true">Live Inspect</button>
+    <button type="button" role="tab" data-lab-tab="arena" aria-selected="false">Arena Benchmark</button>
   </div>
   <div id="lab-panel-inspect">
     <div class="lab-section">
-      <h3>Overlay</h3>
-      <label class="lab-check"><span>Show Overlay (V)</span><input type="checkbox" id="opt-overlay"></label>
-      <label class="lab-check"><span>Planned Paths</span><input type="checkbox" id="opt-path" checked=""></label>
-      <label class="lab-check"><span>Reachable / Voronoi Space</span><input type="checkbox" id="opt-space" checked=""></label>
-      <label class="lab-check"><span>Hamiltonian Cycle (1P Easy)</span><input type="checkbox" id="opt-cycle" checked=""></label>
+      <h3>Board Overlay</h3>
+      <label class="lab-check">
+        <span class="lab-check-text"><span>Show Overlay (V)</span><span class="lab-check-desc">Draw AI planning layers directly on the board</span></span>
+        <input type="checkbox" id="opt-overlay">
+      </label>
+      <label class="lab-check sub" data-overlay-sub="1">
+        <span class="lab-check-text"><span>Planned Paths</span><span class="lab-check-desc">Dashed route each AI intends to follow next</span></span>
+        <input type="checkbox" id="opt-path" checked="">
+      </label>
+      <label class="lab-check sub" data-overlay-sub="1">
+        <span class="lab-check-text"><span>Territory &amp; Safe Space</span><span class="lab-check-desc">Voronoi territory in Multi; reachable free cells in 1P</span></span>
+        <input type="checkbox" id="opt-space" checked="">
+      </label>
+      <label class="lab-check sub" data-overlay-sub="1">
+        <span class="lab-check-text"><span>Hamiltonian Cycle</span><span class="lab-check-desc">Full-board safe loop used by 1P Easy AI</span></span>
+        <input type="checkbox" id="opt-cycle" checked="">
+      </label>
     </div>
     <div class="lab-section">
-      <h3>Live Telemetry</h3>
-      <div id="lab-telemetry"><p class="lab-note">Enable AI in 1P or Multiplayer to inspect live decisions.</p></div>
+      <h3>Live Decisions</h3>
+      <div id="lab-telemetry"><p class="lab-note">Enable AI in 1P or start a Multiplayer match to inspect live solver decisions.</p></div>
     </div>
   </div>
   <div id="lab-panel-arena" hidden="">
     <div class="lab-section">
-      <h3>Headless Benchmark</h3>
+      <h3>Background Simulation</h3>
+      <p class="lab-note" style="margin:0 0 10px;">Runs full AI-only matches without animation using exact game rules (including 20% crash loss and 3+ snake corpse food) to compare strength.</p>
       <div class="lab-row">
-        <select id="arena-mode" class="lab-select" aria-label="Benchmark mode">
-          <option value="multi-current">Multiplayer: Current Roster</option>
-          <option value="multi-ladder">Multiplayer: 4-AI Ladder</option>
-          <option value="multi-opt-hard">Multiplayer: Optimal vs Hard</option>
-          <option value="multi-opt-med">Multiplayer: Optimal vs Medium</option>
-          <option value="1p-easy">1P Easy (Hamiltonian, 20×14)</option>
-          <option value="1p-normal">1P Normal (22 obs, 3500 steps)</option>
-          <option value="1p-hard">1P Hard (36 obs, 3500 steps)</option>
+        <select id="arena-mode" class="lab-select" aria-label="Benchmark preset">
+          <option value="multi-current">Multi · Current Roster &amp; Obstacles</option>
+          <option value="multi-ladder">Multi · 4-AI Tier Ladder</option>
+          <option value="multi-opt-hard">Multi · Optimal vs Hard (1v1)</option>
+          <option value="multi-opt-med">Multi · Optimal vs Medium (1v1)</option>
+          <option value="1p-easy">1P · Easy (Hamiltonian, 20×14)</option>
+          <option value="1p-normal">1P · Normal (22 obstacles)</option>
+          <option value="1p-hard">1P · Hard (36 obstacles)</option>
         </select>
       </div>
+      <div id="arena-spec" class="lab-spec"></div>
       <div class="lab-row">
         <select id="arena-runs" class="lab-select" aria-label="Match count">
-          <option value="5">5 runs</option>
-          <option value="10" selected="">10 runs</option>
-          <option value="20">20 runs</option>
+          <option value="5">5 matches</option>
+          <option value="10" selected="">10 matches</option>
+          <option value="20">20 matches</option>
         </select>
         <button id="arena-run" class="lab-btn primary" type="button">Run</button>
         <button id="arena-stop" class="lab-btn" type="button" disabled="">Stop</button>
       </div>
       <div class="lab-bar"><div id="arena-bar" class="lab-bar-fill"></div></div>
-      <div id="arena-status" class="lab-note">Runs headless matches with exact game rules.</div>
+      <div id="arena-status" class="lab-note">Choose a preset and click Run.</div>
     </div>
     <div id="arena-results"></div>
   </div>
@@ -2010,12 +2039,21 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
         const dir = Math.abs(Math.cos(angle)) >= Math.abs(Math.sin(angle))
           ? (Math.cos(angle) > 0 ? vectors.left : vectors.right)
           : (Math.sin(angle) > 0 ? vectors.up : vectors.down);
-        // Nudge if two spawns would touch on smaller windows
-        for (let tries = 0; tries < 20; tries++) {
-          const tx = sx - dir[0], ty = sy - dir[1];
-          if (!used.has(cellKey(sx, sy)) && !used.has(cellKey(tx, ty))) break;
-          sx = Math.max(3, Math.min(cols - 4, sx + (tries % 2 ? 1 : -1)));
-          sy = Math.max(3, Math.min(rows - 4, sy + (tries % 3 === 0 ? 1 : 0)));
+        // Spiral outward if two spawns would touch on smaller windows
+        const baseX = sx, baseY = sy;
+        for (let r = 0; r <= 6; r++) {
+          let found = false;
+          for (let dy = -r; dy <= r && !found; dy++) {
+            for (let dx = -r; dx <= r && !found; dx++) {
+              const cx = Math.max(2, Math.min(cols - 3, baseX + dx));
+              const cy = Math.max(2, Math.min(rows - 3, baseY + dy));
+              const tx = cx - dir[0], ty = cy - dir[1];
+              if (!used.has(cellKey(cx, cy)) && !used.has(cellKey(tx, ty))) {
+                sx = cx; sy = cy; found = true;
+              }
+            }
+          }
+          if (found) break;
         }
         used.add(cellKey(sx, sy)); used.add(cellKey(sx - dir[0], sy - dir[1]));
         players.push(makePlayer(i, sx, sy, dir, roster[i]));
@@ -2029,7 +2067,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     nextFoodIn = rollFoodDelay();
     timeLeft = matchDurationMs(); countdownLeft = COUNTDOWN_MS; accumulator = 0;
     resultText = ''; winnerColor = palette.white;
-    lastAIDebugs = []; lastBoardVoronoi = null;
+    lastAIDebugs = []; lastBoardVoronoi = null; window.snakeLabState.telemetryMulti = null;
     audio.resetMusic();
     setState('ready');
     lastSetupSig = '';
@@ -2429,7 +2467,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     updateHud(); draw(); requestAnimationFrame(frame);
   }
 
-  let lastSetupSig = '';
+  let lastSetupSig = '', lastMeasuredHudH = 0;
   function updateHud() {
     const locked = !canEditRoster();
     renderSwitch(locked);
@@ -2467,6 +2505,10 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       if (document.activeElement !== timeNumInput) timeNumInput.value = String(matchMinutes);
       timeNumInput.disabled = locked;
       uiCards.forEach(u => { if (u.tierBtn) u.tierBtn.disabled = locked; });
+      if (geometry && isActive()) {
+        const curH = hud.offsetHeight;
+        if (curH && curH !== lastMeasuredHudH) resize();
+      }
     }
 
     const spdText = currentSpeed() + ' c/s';
@@ -2519,32 +2561,36 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, 3);
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const margin = w < 600 ? 14 : 24;
+    const margin = w < 600 ? 12 : 24;
+    const topMin = 10, hudGap = 12;
     const maxBoardW = Math.min(cellLimit * cols, Math.max(1, Math.floor((w - 2 * margin) / cols)) * cols);
-    const estX = Math.max(margin, Math.floor((w - maxBoardW) / 2));
-    hud.style.left = estX + 'px';
-    hud.style.right = Math.max(margin, w - estX - maxBoardW) + 'px';
+    // Keep HUD spacious even if vertical height shrinks the board (prevents 12-AI wrapping spiral & overlap)
+    let hudW = Math.min(w - 2 * margin, Math.max(maxBoardW, 1080));
+    let hudX = Math.max(margin, Math.floor((w - hudW) / 2));
+    hud.style.left = hudX + 'px';
+    hud.style.right = Math.max(margin, w - hudX - hudW) + 'px';
 
-    let hudH = hud.offsetHeight || 86;
-    let header = hudH + 22;
-    let cell = Math.max(1, Math.floor(Math.min(cellLimit, (w - 2 * margin) / cols, (h - header - margin) / rows)));
-    let width = cell * cols, height = cell * rows;
-    let gx = Math.floor((w - width) / 2);
-    hud.style.left = gx + 'px';
-    hud.style.right = (w - gx - width) + 'px';
-
-    const finalHudH = hud.offsetHeight || hudH;
-    if (finalHudH !== hudH) {
-      header = finalHudH + 22;
+    let hudH = hud.offsetHeight || 96;
+    let cell = 1, width = cols, height = rows, gx = margin, gy = topMin + hudH + hudGap;
+    for (let pass = 0; pass < 4; pass++) {
+      const header = topMin + hudH + hudGap;
       cell = Math.max(1, Math.floor(Math.min(cellLimit, (w - 2 * margin) / cols, (h - header - margin) / rows)));
       width = cell * cols; height = cell * rows;
       gx = Math.floor((w - width) / 2);
-      hud.style.left = gx + 'px';
-      hud.style.right = (w - gx - width) + 'px';
+      hudW = Math.min(w - 2 * margin, Math.max(width, Math.min(maxBoardW, 1080)));
+      hudX = Math.max(margin, Math.floor((w - hudW) / 2));
+      hud.style.left = hudX + 'px';
+      hud.style.right = Math.max(margin, w - hudX - hudW) + 'px';
+      const nextH = hud.offsetHeight || hudH;
+      if (nextH === hudH) break;
+      hudH = nextH;
     }
-    const gy = Math.floor(header + Math.max(0, h - header - margin - height) / 2);
+    const minBoardY = topMin + hudH + hudGap;
+    const extraY = Math.max(0, h - minBoardY - margin - height);
+    gy = Math.floor(minBoardY + extraY / 2);
     geometry = { x: gx, y: gy, cell, width, height };
-    hud.style.top = Math.max(10, geometry.y - finalHudH - 12) + 'px';
+    hud.style.top = Math.max(topMin, gy - hudH - hudGap) + 'px';
+    lastMeasuredHudH = hudH;
     draw();
   }
 
@@ -2921,42 +2967,65 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   const optPath = document.getElementById('opt-path');
   const optSpace = document.getElementById('opt-space');
   const optCycle = document.getElementById('opt-cycle');
-  optOverlay.addEventListener('change', () => { optOverlay.blur(); window.snakeLabState.overlay.enabled = optOverlay.checked; });
-  optPath.addEventListener('change', () => { optPath.blur(); window.snakeLabState.overlay.path = optPath.checked; });
-  optSpace.addEventListener('change', () => { optSpace.blur(); window.snakeLabState.overlay.space = optSpace.checked; });
-  optCycle.addEventListener('change', () => { optCycle.blur(); window.snakeLabState.overlay.cycle = optCycle.checked; });
+  const overlaySubs = Array.from(lab.querySelectorAll('[data-overlay-sub]'));
+  function syncOverlayUI() {
+    const on = window.snakeLabState.overlay.enabled;
+    optOverlay.checked = on;
+    overlaySubs.forEach(el => el.classList.toggle('is-dim', !on));
+  }
+  const origToggleOverlay = window.snakeLabState.toggleOverlay.bind(window.snakeLabState);
+  window.snakeLabState.toggleOverlay = function () { origToggleOverlay(); syncOverlayUI(); };
+  optOverlay.addEventListener('change', () => { optOverlay.blur(); window.snakeLabState.overlay.enabled = optOverlay.checked; syncOverlayUI(); });
+  [optPath, optSpace, optCycle].forEach((cb, idx) => {
+    const key = ['path', 'space', 'cycle'][idx];
+    cb.addEventListener('change', () => {
+      cb.blur();
+      window.snakeLabState.overlay[key] = cb.checked;
+      if (cb.checked && !window.snakeLabState.overlay.enabled) {
+        window.snakeLabState.overlay.enabled = true;
+        syncOverlayUI();
+      }
+    });
+  });
+  syncOverlayUI();
 
   setInterval(() => {
-    if (lab.hidden || panelInspect.hidden) return;
+    if (lab.hidden) return;
+    if (!panelArena.hidden) updateArenaSpec();
+    if (panelInspect.hidden) return;
     const isMulti = document.body.dataset.players === '2';
     if (!isMulti) {
       const t = window.snakeLabState.telemetry1P;
       if (!t) {
-        telemetryEl.innerHTML = '<p class="lab-note">Turn on 1P AI and start a run to see live decisions.</p>';
+        telemetryEl.innerHTML = '<p class="lab-note">Turn on 1P AI (top bar) and start a run to see live decisions.</p>';
         return;
       }
       const fill = Math.min(100, Math.round((t.length / Math.max(1, t.boardCells)) * 100));
       telemetryEl.innerHTML =
         '<div class="lab-kv"><span>Solver</span><span>' + t.solver + '</span></div>' +
-        '<div class="lab-kv"><span>Intent</span><span>' + t.intent + '</span></div>' +
+        '<div class="lab-kv"><span>Current Action</span><span>' + t.intent + '</span></div>' +
         '<div class="lab-kv"><span>Length / Board</span><span>' + t.length + ' (' + fill + '%)</span></div>' +
-        '<div class="lab-kv"><span>Safe Margin</span><span>' + t.safeCount + ' cells</span></div>' +
-        '<div class="lab-kv"><span>Decision Time</span><span>' + t.latencyMs.toFixed(3) + ' ms</span></div>';
+        '<div class="lab-kv"><span>Reachable Space</span><span>' + t.safeCount + ' cells</span></div>' +
+        '<div class="lab-kv"><span>Decision Time</span><span>' + t.latencyMs.toFixed(3) + ' ms</span></div>' +
+        '<p class="lab-note">Reachable Space = open cells the snake can safely reach from its next move.</p>';
     } else {
       const list = window.snakeLabState.telemetryMulti;
       if (!list || !list.length) {
-        telemetryEl.innerHTML = '<p class="lab-note">Start a Multiplayer match to inspect Voronoi territory and AI intents.</p>';
+        telemetryEl.innerHTML = '<p class="lab-note">Start a Multiplayer match to inspect live actions, territory share and compute time.</p>';
         return;
       }
-      telemetryEl.innerHTML = '<table class="lab-table"><thead><tr><th>Snake</th><th>Intent</th><th>Terr</th><th>ms</th></tr></thead><tbody>' +
-        list.map(p => '<tr><td><span style="display:inline-block;width:7px;height:7px;border-radius:1px;background:' + p.color + ';margin-right:6px;"></span>' + p.name + '</td>' +
-          '<td>' + p.intent + '</td><td>' + p.voronoiPct + '%</td><td>' + p.latencyMs.toFixed(2) + '</td></tr>').join('') +
-        '</tbody></table>';
+      const maxLen = Math.max(...list.map(p => p.length));
+      telemetryEl.innerHTML = '<table class="lab-table"><thead><tr><th>Snake</th><th>Len</th><th class="lab-act">Action</th><th>Area</th><th>ms</th></tr></thead><tbody>' +
+        list.map(p => '<tr class="' + (p.length === maxLen && maxLen > 2 ? 'is-top' : '') + '"><td title="' + p.role + '"><span style="display:inline-block;width:7px;height:7px;border-radius:1px;background:' + p.color + ';margin-right:6px;"></span>' + p.name + '</td>' +
+          '<td>' + p.length + '</td><td class="lab-act" title="' + p.intent + '">' + p.intent + '</td><td>' + p.voronoiPct + '%</td><td>' + p.latencyMs.toFixed(2) + '</td></tr>').join('') +
+        '</tbody></table>' +
+        '<p class="lab-note">Area = % of open cells closest to each snake (Voronoi). Hover a snake name to see its tier.</p>';
     }
   }, 180);
 
   // Arena Benchmark Runner
   const arenaMode = document.getElementById('arena-mode');
+  const arenaSpec = document.getElementById('arena-spec');
   const arenaRuns = document.getElementById('arena-runs');
   const arenaRunBtn = document.getElementById('arena-run');
   const arenaStopBtn = document.getElementById('arena-stop');
@@ -2964,6 +3033,29 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   const arenaStatus = document.getElementById('arena-status');
   const arenaResults = document.getElementById('arena-results');
   let arenaToken = 0;
+
+  function describeArenaMode() {
+    const m = arenaMode.value;
+    if (m === 'multi-current') {
+      const r = modes[2].getRoster ? modes[2].getRoster() : ['optimal', 'hard'];
+      const obs = modes[2].getObstacles ? modes[2].getObstacles() : 0;
+      const hasHuman = r.some(x => x.startsWith('human'));
+      const bCols = r.length > 2 ? 50 : 44, bRows = r.length > 2 ? 28 : 26;
+      return r.length + ' snakes · ' + obs + ' obstacles · ' + bCols + '×' + bRows + ' board · 90s sim each' + (hasHuman ? ' (Human slots simulated as Optimal AI).' : '.');
+    }
+    if (m === 'multi-ladder') return '4 AIs (Easy / Medium / Hard / Optimal) · 0 obstacles · 50×28 board · 90s sim each.';
+    if (m === 'multi-opt-hard') return '1v1 Optimal vs Hard · 0 obstacles · 44×26 board · 90s sim each.';
+    if (m === 'multi-opt-med') return '1v1 Optimal vs Medium · 0 obstacles · 44×26 board · 90s sim each.';
+    if (m === '1p-easy') return '1P Easy Hamiltonian solver · 0 obstacles · 20×14 board · up to 12,000 steps.';
+    if (m === '1p-normal') return '1P Normal tail-safe solver · 22 obstacles · 40×24 board · 3,500 steps.';
+    return '1P Hard tail-safe solver · 36 obstacles · 40×24 board · 3,500 steps.';
+  }
+  function updateArenaSpec() {
+    const txt = describeArenaMode();
+    if (arenaSpec.textContent !== txt) arenaSpec.textContent = txt;
+  }
+  arenaMode.addEventListener('change', updateArenaSpec);
+  updateArenaSpec();
 
   arenaStopBtn.addEventListener('click', () => {
     arenaToken++;
@@ -3024,11 +3116,13 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
         done++;
         if (r.winner >= 0) wins[r.winner]++; else draws++;
         for (let i = 0; i < N; i++) { lenSum[i] += r.lengths[i]; dSum[i] += r.deaths[i]; msSum[i] += r.avgMs[i]; }
+        const topWins = Math.max(...wins);
         arenaBar.style.width = Math.round((done / total) * 100) + '%';
         arenaStatus.textContent = 'Running match ' + done + ' / ' + total + ' (90s sim each)...';
-        arenaResults.innerHTML = '<table class="lab-table"><thead><tr><th>Snake</th><th>Wins</th><th>Len</th><th>Dth</th><th>ms</th></tr></thead><tbody>' +
-          rosterIds.map((id, i) => '<tr><td>P' + (i + 1) + ' ' + id + '</td><td>' + wins[i] + '</td><td>' + (lenSum[i] / done).toFixed(1) + '</td><td>' + (dSum[i] / done).toFixed(1) + '</td><td>' + (msSum[i] / done).toFixed(2) + '</td></tr>').join('') +
-          '</tbody></table>' + (draws ? '<p class="lab-note">Draws: ' + draws + '</p>' : '');
+        arenaResults.innerHTML = '<table class="lab-table"><thead><tr><th>Snake</th><th>Wins</th><th>Avg Len</th><th>Dth</th><th>ms</th></tr></thead><tbody>' +
+          rosterIds.map((id, i) => '<tr class="' + (wins[i] === topWins && topWins > 0 ? 'is-top' : '') + '"><td>#' + (i + 1) + ' ' + id + '</td><td>' + wins[i] + '</td><td>' + (lenSum[i] / done).toFixed(1) + '</td><td>' + (dSum[i] / done).toFixed(1) + '</td><td>' + (msSum[i] / done).toFixed(2) + '</td></tr>').join('') +
+          '</tbody></table>' + (draws ? '<p class="lab-note">Draws: ' + draws + '</p>' : '') +
+          '<p class="lab-note">Avg Len = final length; Dth = crashes per match; ms = avg compute time per move.</p>';
         if (done < total) setTimeout(nextMulti, 12);
         else { arenaRunBtn.disabled = false; arenaStopBtn.disabled = true; arenaStatus.textContent = 'Completed ' + total + ' matches.'; }
       }
