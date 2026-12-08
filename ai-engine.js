@@ -1726,8 +1726,8 @@
   function evalApexLeaf(cols, rows, players, meIdx, threat0Idx, foods, obstacles, obsGrid, stepMs, topFoods, pliesElapsed, timeLeft, oppDangerAll, bounds, modeCtx) {
     const me = players[meIdx];
     const N = players.length;
-    const isFFA = N >= 3;
     const isSurvival = !!(modeCtx && modeCtx.isSurvival);
+    const isFFA = modeCtx && typeof modeCtx.isFFA === 'boolean' ? modeCtx.isFFA : (N >= 3);
     const bm = modeCtx ? modeCtx.bm : getLiveBoundsMetrics(cols, rows, bounds);
     const myLoss = multiCrashLoss(me.body.length);
     const deathCost = modeCtx ? modeCtx.deathCost : ((myLoss + 2.5 + (isFFA ? myLoss * 0.4 : 0)) * 2000);
@@ -1764,10 +1764,20 @@
       if (pliesElapsed <= 1 && oppDangerAll && oppDangerAll[mIdx]) {
         score -= isSurvival ? 650 : 240;
       } else if (N >= 3) {
-        for (let pi = 0; pi < N; pi++) {
-          if (pi === meIdx || pi === threat0Idx || !players[pi].alive || players[pi].invuln > 350) continue;
-          const oh = players[pi].body[0];
-          if (manhattan(mh.x, mh.y, oh.x, oh.y) <= 1) { score -= isSurvival ? 950 : 420; break; }
+        if (isSurvival) {
+          let close1 = 0;
+          for (let pi = 0; pi < N; pi++) {
+            if (pi === meIdx || pi === threat0Idx || !players[pi].alive || players[pi].invuln > 350) continue;
+            const oh = players[pi].body[0];
+            if (manhattan(mh.x, mh.y, oh.x, oh.y) <= 1) close1++;
+          }
+          if (close1 > 0) score -= close1 * 1050 + (close1 >= 2 ? (close1 - 1) * 550 : 0);
+        } else {
+          for (let pi = 0; pi < N; pi++) {
+            if (pi === meIdx || pi === threat0Idx || !players[pi].alive || players[pi].invuln > 350) continue;
+            const oh = players[pi].body[0];
+            if (manhattan(mh.x, mh.y, oh.x, oh.y) <= 1) { score -= 420; break; }
+          }
         }
       }
     }
@@ -1806,7 +1816,7 @@
           let dOp = Math.max(0, tf.dOpp - pliesElapsed);
           if (opp) {
             const dThreat = tf.field[oIdx];
-            if (N === 2) dOp = dThreat < 9000 ? dThreat : 99;
+            if (!isFFA) dOp = dThreat < 9000 ? dThreat : 99;
             else if (dThreat < 9000 && dThreat < dOp) dOp = dThreat;
           }
           liveDOpp.push(dOp);
@@ -1867,8 +1877,8 @@
   function searchApexTree(cols, rows, players, meIdx, threat0Idx, secIndices, foods, obstacles, obsGrid, stepMs, depth, pliesElapsed, alpha, beta, topFoods, timeLeft, oppDangerAll, bounds, modeCtx) {
     const me = players[meIdx];
     const N = players.length;
-    const isFFA = N >= 3;
     const isSurvival = !!(modeCtx && modeCtx.isSurvival);
+    const isFFA = modeCtx && typeof modeCtx.isFFA === 'boolean' ? modeCtx.isFFA : (N >= 3);
     const myLoss = multiCrashLoss(me.body.length);
     const deathCost = modeCtx ? modeCtx.deathCost : ((myLoss + 2.5 + (isFFA ? myLoss * 0.4 : 0)) * 2000);
 
@@ -1978,12 +1988,13 @@
   }
 
   function chooseMultiOptimal(state, meIdx) {
-    const { cols, rows, players, foods, timeLeft, obstacles, stepMs, bounds, shrinkSoon, shrinkDelta, decaySoon, decayInterval, decayAmount, mode } = state;
+    const { cols, rows, players, foods, timeLeft, obstacles, stepMs, bounds, shrinkSoon, shrinkDelta, decaySoon, decayInterval, decayAmount, suddenDeath, mode } = state;
     const dt = stepMs || 100;
     const me = players[meIdx];
     const N = players.length;
-    const isFFA = N >= 3;
     const isSurvival = mode === 'survival';
+    const livingN = isSurvival ? players.reduce((a, p) => a + (p.eliminated ? 0 : 1), 0) : N;
+    const isFFA = livingN >= 3;
     const bm = getLiveBoundsMetrics(cols, rows, bounds);
     const hx = me.body[0].x, hy = me.body[0].y;
     const obsGrid = new Uint8Array(cols * rows);
@@ -2002,7 +2013,7 @@
     blockReverseCell(lethalMe, cols, rows, me);
     const blockedOpp = buildOppBlockedGrid(cols, rows, players, meIdx, obstacles, bounds);
 
-    // Track up to 3 closest alive opponents
+    // Track closest alive opponents (primary threat + up to 2 nearby secondary opponents)
     const opps = [];
     for (let i = 0; i < N; i++) {
       if (i === meIdx || !players[i].alive) continue;
@@ -2018,14 +2029,45 @@
     }
 
     const oppDangerAll = new Uint8Array(cols * rows);
+    const oppConverge = (isSurvival && isFFA && me.invuln <= dt * 2) ? new Uint8Array(cols * rows) : null;
     if (me.invuln <= dt * 2) {
       for (let i = 0; i < N; i++) {
         if (i === meIdx || !players[i].alive || players[i].invuln > dt * 2) continue;
+        const ohx = players[i].body[0].x, ohy = players[i].body[0].y;
         const oc = relDirs(players[i].dir);
         for (let k = 0; k < 3; k++) {
-          const ox = players[i].body[0].x + oc[k][0], oy = players[i].body[0].y + oc[k][1];
-          if (ox >= 0 && ox < cols && oy >= 0 && oy < rows) oppDangerAll[oy * cols + ox] = 1;
+          const ox = ohx + oc[k][0], oy = ohy + oc[k][1];
+          if (ox >= 0 && ox < cols && oy >= 0 && oy < rows) {
+            const idx = oy * cols + ox;
+            oppDangerAll[idx] = 1;
+            if (oppConverge) oppConverge[idx] = Math.min(255, oppConverge[idx] + 1);
+          }
         }
+      }
+    }
+
+    // In 3+ snake Survival (before Sudden Death), detect dying/starving opponents to stage safely for upcoming corpse drops
+    const dyingTargets = [];
+    const aliveN = opps.length + 1;
+    if (isSurvival && aliveN >= 3 && !suddenDeath && !survFood.avoidFood) {
+      for (let k = 0; k < opps.length; k++) {
+        const od = opps[k].dist;
+        if (od < 3 || od > 14) continue;
+        const op = players[opps[k].idx];
+        if (op.invuln > dt * 2) continue;
+        const oh = op.body[0];
+        let w = 0;
+        if (decaySoon && op.body.length <= 2) w = 1.0;
+        else {
+          const oc = relDirs(op.dir);
+          let openExits = 0;
+          for (let m = 0; m < 3; m++) {
+            const ex = oh.x + oc[m][0], ey = oh.y + oc[m][1];
+            if (!outOfBounds(ex, ey, cols, rows, bounds) && !blockedOpp[ey * cols + ex]) openExits++;
+          }
+          if (openExits === 0) w = 0.9;
+        }
+        if (w > 0) dyingTargets.push({ x: oh.x, y: oh.y, w });
       }
     }
 
@@ -2045,15 +2087,17 @@
     if (isSurvival) {
       const myH = typeof me.hearts === 'number' ? me.hearts : 3;
       const oppH = (threat0 && typeof threat0.hearts === 'number') ? threat0.hearts : 3;
-      deathCost = (myH <= 1 ? 42000 : (myH === 2 ? 32000 : 26000)) * (isFFA ? 1.15 : 1.0);
-      killReward = (oppH <= 1 ? 30000 : 22000) * (isFFA ? 0.85 : 1.0);
+      const ffaDeathMult = livingN >= 4 ? 1.28 : (livingN === 3 ? 1.15 : 1.0);
+      const ffaKillMult = livingN >= 4 ? 0.68 : (livingN === 3 ? 0.85 : 1.0);
+      deathCost = (myH <= 1 ? 42000 : (myH === 2 ? 32000 : 26000)) * ffaDeathMult;
+      killReward = (oppH <= 1 ? 30000 : 22000) * ffaKillMult;
     } else {
       deathCost = (myLoss + 2.5 + (isFFA ? myLoss * 0.4 : 0)) * 2000;
       killReward = (oppLoss * (isFFA ? 0.9 : 1.0) + 2.5) * 2000;
     }
 
     const modeCtx = {
-      isSurvival, bm, shrinkSoon: !!shrinkSoon, shrinkDelta: shrinkDelta || null,
+      isSurvival, isFFA, bm, shrinkSoon: !!shrinkSoon, shrinkDelta: shrinkDelta || null,
       deathCost, killReward,
       foodScale: survFood.foodScale,
       eatBonus: survFood.eatBonus,
@@ -2186,21 +2230,39 @@
         else if (exits === 1 && bestExit2 === 0) score -= deathCost * 0.88;
         else if (exits === 1 && myFF.count < 26 && !myFF.reachedTarget) score -= isSurvival ? 1100 : 220;
         if (oppDangerAll[ny * cols + nx]) score -= isSurvival ? 2800 : 1800;
+        if (oppConverge && oppConverge[ny * cols + nx] >= 2) {
+          score -= (oppConverge[ny * cols + nx] - 1) * 1400;
+        }
         if (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta)) score -= 2400;
 
         // Deliberate opponent wall-off & restriction in Survival (and close Timed approaches)
-        let squeezing = false;
+        let squeezing = false, lootStage = false;
         if (isSurvival && threat0Idx >= 0 && threatDist <= 16) {
           const rest = evalOppRestriction(cols, rows, sim.nextPlayers, threat0Idx, obstacles, dt, bounds, killReward, true);
           score += rest.score;
           if (rest.trapped || rest.oppArea < 24) squeezing = true;
+        }
+        if (dyingTargets.length && !modeCtx.avoidFood && myFF.count >= nextMe.body.length && !oppDangerAll[ny * cols + nx]) {
+          let bestLoot = 0;
+          for (let dti = 0; dti < dyingTargets.length; dti++) {
+            const dtgt = dyingTargets[dti];
+            const dd = manhattan(nx, ny, dtgt.x, dtgt.y);
+            if (dd >= 3 && dd <= 11) {
+              const val = dtgt.w * (modeCtx.urgent ? 320 : 210) * Math.max(0, 1 - Math.abs(dd - 4) / 8) * Math.min(1.1, modeCtx.foodScale);
+              if (val > bestLoot) bestLoot = val;
+            }
+          }
+          if (bestLoot > 0) {
+            score += bestLoot;
+            if (bestLoot >= 150) lootStage = true;
+          }
         }
 
         const allLost = tour.topFoods.length > 0 && tour.topFoods[0].pWin < 0.35;
         if (isSurvival) {
           // Strong Voronoi territory & center dominance in Survival — especially when hunger reserve is full!
           const survTerrMult = modeCtx.avoidFood ? 5.2 : (modeCtx.urgent ? 0.9 : 2.6);
-          if (N === 2) {
+          if (livingN <= 2) {
             score += (vor.myTerr - vor.oppTerr) * terrNorm * survTerrMult;
           } else {
             const aliveN = Math.max(2, players.reduce((a, p) => a + (p.alive ? 1 : 0), 0));
@@ -2227,11 +2289,12 @@
         }
 
         if (!bestMove || score > bestMove.score) {
-          bestMove = { dir: md, score, nx, ny, area: myFF.count, target: modeCtx.avoidFood ? null : tour.bestTarget, squeezing };
+          bestMove = { dir: md, score, nx, ny, area: myFF.count, target: modeCtx.avoidFood ? null : tour.bestTarget, squeezing, lootStage };
         }
       }
       if (isSurvival && modeCtx.urgent) intent = 'Hunger rush';
       else if (bestMove && bestMove.squeezing) intent = 'Zone squeeze';
+      else if (bestMove && bestMove.lootStage) intent = 'Loot stage';
       else if (isSurvival && modeCtx.avoidFood) intent = 'Space coil';
       else if (bestMove && bestMove.target && bestMove.target.drop) intent = 'Corpse sweep';
       else if (endgameLead) intent = 'Endgame lock';
@@ -2732,6 +2795,7 @@
 
     let nextFoodMs = 3000;
     const deaths = new Array(N).fill(0);
+    const survMs = new Array(N).fill(-1);
     const latSum = new Array(N).fill(0), latCnt = new Array(N).fill(0);
 
     const dropLoot = (body, cnt) => {
@@ -2762,7 +2826,7 @@
       const area = Math.max(1, (b.maxX - b.minX + 1) * (b.maxY - b.minY + 1));
       p.nextLength = Math.max(2, Math.min(p.body.length, Math.max(2, Math.floor(area * 0.25))));
       const cnt = p.body.length <= 2 ? 1 : 2;
-      if (p.hearts === 0) { p.eliminated = true; p.rank = nextRank--; p.respawnIn = 0; }
+      if (p.hearts === 0) { p.eliminated = true; p.rank = nextRank--; p.respawnIn = 0; survMs[idx] = Math.round(matchTime); }
       else p.respawnIn = 3000;
       dropLoot(oldBody, cnt);
     };
@@ -2802,7 +2866,7 @@
         const res = chooseMulti(engineIds[i], {
           cols: c, rows: r, players, foods, obstacles, timeLeft: 999999, stepMs: dt,
           bounds, shrinkSoon, shrinkDelta, decaySoon,
-          decayInterval: dc ? dc.interval : 0, decayAmount: dc ? dc.amount : 0, mode: 'survival'
+          decayInterval: dc ? dc.interval : 0, decayAmount: dc ? dc.amount : 0, suddenDeath: sdStart >= 0, mode: 'survival'
         }, i, null);
         p.dir = res.dir;
         latSum[i] += res.latencyMs; latCnt[i]++;
@@ -2918,6 +2982,7 @@
       suddenDeath: sdStart >= 0,
       ticks: ticksRun,
       hearts: players.map(p => p.hearts),
+      survMs: survMs.map(v => v >= 0 ? v : Math.round(matchTime)),
       lengths: players.map(p => p.alive ? p.body.length : p.nextLength),
       deaths,
       avgMs: latCnt.map((cnt, i) => cnt ? latSum[i] / cnt : 0)
