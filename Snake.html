@@ -178,16 +178,19 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2 { displa
 #multi-speed-readout { font-size:11.5px; color:var(--muted); padding:2px 6px; border-radius:3px;
   background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.06);
   font-variant-numeric:tabular-nums; user-select:none; }
-#multi-survival-pill { position:relative; display:inline-flex; align-items:center; gap:6px; overflow:hidden;
-  padding:2px 8px 4px; border-radius:3px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.07);
-  font-size:11.5px; color:#c8c6be; font-variant-numeric:tabular-nums; user-select:none; white-space:nowrap; }
+#multi-survival-pill { display:inline-flex; align-items:center; gap:9px;
+  padding:4px 10px; border-radius:4px; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.11);
+  font-size:12px; color:#e6e4dc; font-variant-numeric:tabular-nums; user-select:none; white-space:nowrap;
+  transition:border-color .15s, background-color .15s, color .15s; }
 #multi-survival-pill[hidden] { display:none; }
-#multi-survival-pill.is-warn { color:var(--orange); border-color:rgba(217,119,87,.42); background:rgba(217,119,87,.1); }
-#multi-survival-pill.is-grace { color:var(--muted); }
-.surv-bar { position:absolute; left:0; right:0; bottom:0; height:2px; background:rgba(255,255,255,.07); }
-#multi-survival-fill { display:block; height:100%; width:100%; background:var(--yellow); transition:width .1s linear, background-color .15s; }
-#multi-survival-pill.is-grace #multi-survival-fill { background:#7c7b74; }
-#multi-survival-pill.is-warn #multi-survival-fill { background:var(--orange); }
+#multi-survival-pill.is-grace { color:#a8a69e; border-color:rgba(255,255,255,.08); background:rgba(255,255,255,.035); }
+#multi-survival-pill.is-warn { color:var(--orange); border-color:rgba(217,119,87,.58); background:rgba(217,119,87,.14); }
+#multi-survival-pill.is-pulse { border-color:var(--orange); background:rgba(217,119,87,.24); color:var(--white); }
+.surv-bar { width:76px; height:6px; border-radius:3px; background:rgba(255,255,255,.12); overflow:hidden; flex-shrink:0; }
+#multi-survival-fill { display:block; height:100%; width:100%; border-radius:3px; background:var(--yellow); transition:width .09s linear, background-color .15s; }
+#multi-survival-pill.is-grace #multi-survival-fill { background:#8a8880; }
+#multi-survival-pill.is-warn #multi-survival-fill,
+#multi-survival-pill.is-pulse #multi-survival-fill { background:var(--orange); }
 #multi-shrink-badge { font-size:11.5px; color:var(--orange); padding:2px 7px; border-radius:3px;
   background:rgba(217,119,87,.11); border:1px solid rgba(217,119,87,.35);
   font-variant-numeric:tabular-nums; user-select:none; white-space:nowrap; }
@@ -456,7 +459,7 @@ try {
     <div class="multi-clock-group">
       <output id="clock" aria-label="Match clock">3:00</output>
       <output id="multi-speed-readout" aria-label="Current speed" data-tip-title="Arena Speed" data-tip="Ramps steadily from 10 to 14 cells/s across the match (or first 3 min in Survival).">10 c/s</output>
-      <div id="multi-survival-pill" hidden="" aria-live="off" data-tip-title="Global Decay Timer" data-tip="Shared by all snakes. At 0s, every alive non-shielded snake loses −2 length; Length 2 snakes starve and lose 1 heart.">
+      <div id="multi-survival-pill" hidden="" aria-live="off" data-tip-title="Global Decay Timer" data-tip="Shared by all snakes. 15s opening grace, then every alive non-shielded snake loses length at 0s (Length 2 starves and loses 1 heart).">
         <span id="multi-survival-label">Grace 15s</span>
         <span class="surv-bar" aria-hidden="true"><span id="multi-survival-fill"></span></span>
       </div>
@@ -522,9 +525,9 @@ try {
       <div class="setup-group" role="group" aria-label="Hunger decay difficulty">
         <span class="setup-label">Decay</span>
         <button type="button" data-decay="off" data-tip-title="Decay · Off" data-tip="No global length drain — pure hearts and combat.">Off</button>
-        <button type="button" data-decay="easy" data-tip-title="Decay · Easy" data-tip="20s opening grace, then all alive snakes lose −2 length every 14s (Length 2 loses 1 heart).">Easy</button>
+        <button type="button" data-decay="easy" data-tip-title="Decay · Easy" data-tip="15s opening grace, then all alive snakes lose −2 length every 14s (Length 2 loses 1 heart).">Easy</button>
         <button type="button" data-decay="normal" data-tip-title="Decay · Normal" data-tip="15s opening grace, then all alive snakes lose −2 length every 9s (Length 2 loses 1 heart).">Normal</button>
-        <button type="button" data-decay="hard" data-tip-title="Decay · Hard" data-tip="10s opening grace, then all alive snakes lose −2 length every 5s (Length 2 loses 1 heart).">Hard</button>
+        <button type="button" data-decay="hard" data-tip-title="Decay · Hard" data-tip="15s opening grace, then all alive snakes lose −1 length every 4s (Length 2 loses 1 heart).">Hard</button>
       </div>
       <span class="hud-sep" aria-hidden="true"></span>
       <div class="setup-group" role="group" aria-label="Shrinking border">
@@ -557,7 +560,7 @@ try {
       <div class="rules-row"><b>Players</b><span><em>2 to 12 snakes</em> share one board: 0–2 humans plus AI. Configure mode, roster and obstacles in the setup bar, and click any AI card badge to change its tier before starting. Press <em>Space</em> or <em>Pause</em> anytime to pause; all-AI matches can speed up (<em>1×–15×</em>).</span></div>
       <div class="rules-row"><b>Timed Mode</b><span>Countdown from <em>1 to 60 minutes</em> (default 3m). Longest snake at 0:00 wins; tied top lengths draw. Speed rises steadily from 10 to 14 cells/s across the match.</span></div>
       <div class="rules-row"><b>Survival Mode</b><span>Count-up clock with <em>1–10 Hearts</em> (default 3). Last snake with hearts remaining wins (same-tick final ties break by length). Speed ramps 10 → 14 cells/s over the first 3 minutes.</span></div>
-      <div class="rules-row"><b>Global Decay</b><span>In Survival, a single shared timer in the top bar trims <em>−2 length</em> from every alive, non-shielded snake at once after an opening grace period: <em>Easy</em> (20s grace, −2 / 14s), <em>Normal</em> (15s grace, −2 / 9s), <em>Hard</em> (10s grace, −2 / 5s), or <em>Off</em>. Starving at Length 2 costs 1 heart — eating builds your survival reserve.</span></div>
+      <div class="rules-row"><b>Global Decay</b><span>In Survival, a single shared timer bar in the top bar drains length from every alive, non-shielded snake at once after a <em>15s opening grace period</em>: <em>Easy</em> (−2 / 14s), <em>Normal</em> (−2 / 9s), <em>Hard</em> (−1 / 4s), or <em>Off</em>. Starving at Length 2 costs 1 heart — eating builds your survival reserve.</span></div>
       <div class="rules-row"><b>Shrinking Border</b><span>Optional in Survival (<em>On / Off</em>). After a <em>30s</em> opening grace period, the outer walls close inward by 1 ring every <em>15s</em> (with a 3-second orange edge warning) down to a 10×10 center arena.</span></div>
       <div class="rules-row"><b>Food &amp; Obstacles</b><span>All start at Length 2; each yellow food adds <em>+2</em> (up to 4 foods in 2-snake matches, scaling to 14). Optional <em>0–40</em> rotating obstacle groups spawn at least 10 steps from every alive head.</span></div>
     </div>
@@ -580,10 +583,10 @@ try {
   <section class="rules-sec">
     <h2>AI Tiers</h2>
     <div class="rules-tiers" aria-label="AI tiers">
-      <div><b>Easy</b>Slightly below average human: ~200 ms cut-off lag, obstacle-aware BFS, 10-cell dead-end check &amp; casual turns.</div>
-      <div><b>Medium</b>Solid human level: ~100 ms cut-off lag, nearest-food BFS, 18-cell pocket safety &amp; mild turn cadence.</div>
-      <div><b>Hard</b>Strong tactical AI: 0 ms reflex, exact Voronoi 1-food race, tail-safe flood-fill &amp; 1-step head-on dodge.</div>
-      <div><b>Optimal</b>Apex engine: exact 3-food/corpse Bellman tours, 5-ply 1v1 / 4-ply FFA Alpha-Beta Minimax, normalized Voronoi control, time-aware safety, chamber traps &amp; safe-landing shield.</div>
+      <div><b>Easy</b>Slightly below average human: ~200 ms cut-off lag, obstacle BFS &amp; 10-cell dead-end check; keeps chasing food even in tight Survival zones.</div>
+      <div><b>Medium</b>Solid human level: ~100 ms cut-off lag, nearest-food BFS, 18-cell safety &amp; basic shrink-edge / bloat avoidance in Survival.</div>
+      <div><b>Hard</b>Strong tactical AI: 0 ms reflex, exact Voronoi 1-food race, tail-safe flood-fill &amp; head-on dodge; stops bloating in tight Survival arenas.</div>
+      <div><b>Optimal</b>Mode-aware Apex engine: Bellman 3-food/corpse tours &amp; 5-ply 1v1 / 4-ply FFA Alpha-Beta in Timed; dynamic hunger reserve, anti-bloat coiling, deliberate opponent wall-off traps &amp; heart-aware killing in Survival.</div>
     </div>
   </section>
   <section class="rules-sec">
@@ -1889,10 +1892,10 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   const AI_TIERS = ['easy', 'medium', 'hard', 'optimal'];
   const TIER_LABEL = { easy:'Easy', medium:'Medium', hard:'Hard', optimal:'Optimal' };
   const TIER_TIP = {
-    easy:    'Slightly below average human · ~200 ms cut-off lag, obstacle BFS & 10-cell dead-end check.',
-    medium:  'Solid human level · ~100 ms cut-off lag, nearest-food BFS & 18-cell pocket safety.',
-    hard:    'Strong tactical AI · 0 ms reflex, exact Voronoi 1-food race, tail-safe flood-fill & head-on dodge.',
-    optimal: 'Apex engine · exact 3-food/corpse Bellman tours, 5-ply 1v1 / 4-ply FFA Alpha-Beta Minimax, normalized Voronoi & shield sprint.'
+    easy:    'Slightly below average human · ~200 ms cut-off lag, obstacle BFS & 10-cell dead-end check (still chases food in tight Survival zones).',
+    medium:  'Solid human level · ~100 ms cut-off lag, nearest-food BFS, 18-cell safety & basic shrink-edge avoidance in Survival.',
+    hard:    'Strong tactical AI · 0 ms reflex, Voronoi 1-food race, tail-safe flood-fill & head-on dodge; conserves space once fed in Survival.',
+    optimal: 'Mode-aware Apex engine · Bellman 3-food tours & 5-ply Alpha-Beta in Timed; anti-bloat coiling, deliberate opponent wall-off squeeze & heart-aware trapping in Survival.'
   };
   const CONFIG_STORAGE = 'snake-multi-config-v1';
   const START_SPEED = 10, MAX_SPEED = 14;
@@ -1900,9 +1903,9 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   const MIN_HEARTS = 1, MAX_HEARTS = 10, DEFAULT_HEARTS = 3;
   const DECAY_PRESETS = {
     off: null,
-    easy:   { grace: 20000, interval: 14000 },
-    normal: { grace: 15000, interval: 9000 },
-    hard:   { grace: 10000, interval: 5000 }
+    easy:   { grace: 15000, interval: 14000, amount: 2 },
+    normal: { grace: 15000, interval: 9000,  amount: 2 },
+    hard:   { grace: 15000, interval: 4000,  amount: 1 }
   };
   const SHRINK_START_MS = 30000, SHRINK_INTERVAL_MS = 15000, SHRINK_WARN_MS = 3000, MIN_ARENA = 10;
   const COUNTDOWN_MS = 3000, RESPAWN_MS = 3000, INVULN_MS = 2000;
@@ -1989,7 +1992,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   let players = [], foods = [], obstacles = [], state = 'ready', timeLeft = matchDurationMs(), countdownLeft = COUNTDOWN_MS;
   let lastCountSecond = 0, accumulator = 0, lastFrame = 0, resultText = '', winnerColor = palette.white, geometry;
   let nextFoodIn = 0, matchTime = 0, nextObstacle = 1000, obstaclesEstablished = false, obstaclesChangedDuringGrowth = false;
-  let decayPhase = 'off', decayLeft = 0, shrinkInset = 0, shrinkLeft = 0, nextOutRank = 0;
+  let decayPhase = 'off', decayLeft = 0, decayPulseMs = 0, shrinkInset = 0, shrinkLeft = 0, nextOutRank = 0;
   let uiCards = [];
 
   const liveBounds = () => ({ minX: shrinkInset, maxX: cols - 1 - shrinkInset, minY: shrinkInset, maxY: rows - 1 - shrinkInset });
@@ -2610,15 +2613,18 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   function applyGlobalDecay() {
     const preset = DECAY_PRESETS[decayTier];
     if (!isSurvival() || !preset) return;
+    const amt = preset.amount || 2;
+    decayPulseMs = 380;
     let anyDeath = false;
     const corpseDrops = [];
     for (const p of players) {
       if (!p.alive || p.invuln > 0) continue;
-      if (p.body.length >= START_LENGTH + GROWTH) {
-        p.body.length -= GROWTH;
+      if (p.body.length > START_LENGTH) {
+        const trim = Math.min(amt, p.body.length - START_LENGTH);
+        p.body.length -= trim;
         p.prevTail = { ...p.body[p.body.length - 1] };
         const h = p.body[0];
-        p.crashPop = { x: h.x, y: h.y, label: '−2', age: 0 };
+        p.crashPop = { x: h.x, y: h.y, label: '−' + trim, age: 0 };
       } else {
         anyDeath = true;
         const dropCount = killSnake(p, 'starve');
@@ -2667,14 +2673,17 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     const N = players.length;
     const bounds = liveBounds();
     const shrinkSoon = isShrinkWarning();
-    const decaySoon = isSurvival() && decayPhase === 'active' && decayLeft <= 3000;
+    const dp = isSurvival() ? DECAY_PRESETS[decayTier] : null;
+    const decaySoon = isSurvival() && decayPhase === 'active' && decayLeft <= Math.min(3500, dp ? dp.interval * 0.65 : 3000);
+    const decayInterval = dp ? dp.interval : 0;
+    const decayAmount = dp ? dp.amount : 0;
     const debugs = new Array(N).fill(null);
     const info = players.map((p, i) => {
       if (!p.alive) return null;
       if (!isHumanRole(p.role) && window.SnakeAI) {
         const res = window.SnakeAI.chooseMulti(p.role, {
           cols, rows, players, foods, obstacles, timeLeft, stepMs,
-          bounds, shrinkSoon, decaySoon, mode: multiMode
+          bounds, shrinkSoon, decaySoon, decayInterval, decayAmount, mode: multiMode
         }, i, { overlay: window.snakeLabState.overlay.enabled });
         p.dir = res.dir;
         p.turns = [];
@@ -2918,6 +2927,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       if (stepBudget <= 0) accumulator = 0;
     }
     if (state !== 'paused') {
+      if (decayPulseMs > 0) decayPulseMs = Math.max(0, decayPulseMs - elapsed);
       for (const p of players) {
         if (p.ghost) { p.ghost.age += elapsed; if (p.ghost.age > 600) p.ghost = null; }
         if (p.crashPop) { p.crashPop.age += elapsed; if (p.crashPop.age > 850) p.crashPop = null; }
@@ -3013,12 +3023,13 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
         const isGrace = decayPhase === 'grace';
         const total = isGrace ? dp.grace : dp.interval;
         const sec = Math.max(0, Math.ceil(decayLeft / 1000));
-        const lbl = isGrace ? ('Grace ' + sec + 's') : ('Decay ' + sec + 's');
+        const lbl = isGrace ? ('Grace ' + sec + 's') : ('Decay −' + dp.amount + ' · ' + sec + 's');
         if (survivalLabelEl.textContent !== lbl) survivalLabelEl.textContent = lbl;
         const pct = total > 0 ? Math.max(0, Math.min(100, (decayLeft / total) * 100)) : 0;
         survivalFillEl.style.width = pct.toFixed(1) + '%';
         survivalPillEl.classList.toggle('is-grace', isGrace);
-        survivalPillEl.classList.toggle('is-warn', !isGrace && decayLeft <= 2500 && (state === 'running' || (state === 'paused' && pausedPhase === 'running')));
+        survivalPillEl.classList.toggle('is-warn', !isGrace && decayLeft <= Math.min(2500, dp.interval * 0.45) && (state === 'running' || (state === 'paused' && pausedPhase === 'running')));
+        survivalPillEl.classList.toggle('is-pulse', decayPulseMs > 0);
       } else {
         survivalPillEl.hidden = true;
       }
