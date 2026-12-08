@@ -47,7 +47,7 @@ try {
     <button id="pause-1p" class="hud-pill" type="button" hidden="" data-tip-title="Pause (Space)" data-tip="Freeze the game cleanly. Also auto-pauses on menus or tab switch.">Pause</button>
     <button id="reset-1p" class="hud-pill" type="button" hidden="" data-tip-title="Reset (R)" data-tip="Return to the ready screen and unlock mode selection.">Reset</button>
     <span class="hud-sep" aria-hidden="true"></span>
-    <div class="players-switch" role="group" aria-label="Mode"><button type="button" data-switch="1" data-tip-title="Single Player" data-tip="Solo Easy, Normal, Hard, or 5m Timed with personal Best tracking.">1P</button><button type="button" data-switch="2" data-tip-title="Multiplayer (P)" data-tip="2–12 snake arena: Timed length race or Survival hearts elimination.">Multi</button></div>
+    <div class="players-switch" role="group" aria-label="Mode"><button type="button" data-switch="1" data-tip-title="Single Player" data-tip="Solo Easy, Normal, Hard, or 5m Timed with personal Best tracking.">1P</button><button type="button" data-switch="2" data-tip-title="Multiplayer (P)" data-tip="2–12 snake arena: Timed length race or Survival length-as-life elimination.">Multi</button></div>
     <button id="lab-button1" class="hud-pill" type="button" data-tip-title="AI Lab (L)" data-tip="Toggle canvas Vision overlay (V), inspect live solver decisions, or run Arena benchmarks.">Lab</button>
     <button id="settings-button" type="button" aria-label="Settings" data-tip-title="Settings (Tab)" data-tip="Music, sound effects, and master volume.">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
@@ -133,18 +133,18 @@ try {
     <div class="multi-clock-group">
       <output id="clock" aria-label="Match clock">3:00</output>
       <output id="multi-speed-readout" aria-label="Current speed" data-tip-title="Arena Speed" data-tip="Ramps steadily from 10 to 14 cells/s across the match (or first 3 min in Survival).">10 c/s</output>
-      <div id="multi-survival-pill" hidden="" aria-live="off" data-tip-title="Global Decay &amp; Sudden Death" data-tip="Shared by all snakes. After 15s grace, alive non-shielded snakes lose length at 0s (Length 2 loses 1 heart). In Sudden Death, Decay accelerates and food drops to 1 contested piece so a single winner is always decided.">
+      <div id="multi-survival-pill" hidden="" aria-live="off" data-tip-title="Global Decay" data-tip="Shared by all snakes. After 15s grace, alive non-shielded snakes lose −1 length at 0s (dropping below 2 eliminates you). In the final 10×10 zone, Decay speeds up and food drops to 1.">
         <span id="multi-survival-label">Grace 15s</span>
         <span class="surv-bar" aria-hidden="true"><span id="multi-survival-fill"></span></span>
       </div>
-      <output id="multi-shrink-badge" hidden="" aria-label="Border shrink status" data-tip-title="Shrinking Zone &amp; Sudden Death" data-tip="Outer walls close every 15s after 30s grace into a true 10×10 center square, then Sudden Death escalates Decay with 1 contested food to force a single survivor."></output>
+      <output id="multi-shrink-badge" hidden="" aria-label="Border shrink status" data-tip-title="Shrinking Zone" data-tip="Outer walls close every 15s after 30s grace into a 10×10 final square, then Decay accelerates with 1 contested food until one survivor remains."></output>
     </div>
     <div id="actions" class="hud-actions">
       <button id="speed-multi" class="hud-pill" type="button" hidden="" data-tip-title="AI Spectator Speed" data-tip="Cycle simulation speed for 0-human matches: 1× / 2× / 5× / 15×.">1×</button>
       <button id="pause-multi" class="hud-pill" type="button" hidden="" data-tip-title="Pause (Space)" data-tip="Freeze clocks, respawns, decay, and border shrink cleanly.">Pause</button>
       <button id="reset-multi" class="hud-pill" type="button" hidden="" data-tip-title="Reset (R)" data-tip="Reset to the ready screen and unlock match settings.">Reset</button>
       <span class="hud-sep" id="multi-act-sep" aria-hidden="true" hidden=""></span>
-      <div class="players-switch" role="group" aria-label="Mode"><button type="button" data-switch="1" data-tip-title="Single Player (P)" data-tip="Solo Easy, Normal, Hard, or 5m Timed with personal Best tracking.">1P</button><button type="button" data-switch="2" data-tip-title="Multiplayer" data-tip="2–12 snake arena: Timed length race or Survival hearts elimination.">Multi</button></div>
+      <div class="players-switch" role="group" aria-label="Mode"><button type="button" data-switch="1" data-tip-title="Single Player (P)" data-tip="Solo Easy, Normal, Hard, or 5m Timed with personal Best tracking.">1P</button><button type="button" data-switch="2" data-tip-title="Multiplayer" data-tip="2–12 snake arena: Timed length race or Survival length-as-life elimination.">Multi</button></div>
       <button id="lab-button2" class="hud-pill" type="button" data-tip-title="AI Lab (L)" data-tip="Toggle Vision overlay (V), live Voronoi &amp; solver telemetry, or headless Arena benchmarks.">Lab</button>
       <button id="settings-button2" type="button" aria-label="Settings" data-tip-title="Settings (Tab)" data-tip="Music, sound effects, and master volume.">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
@@ -157,8 +157,8 @@ try {
   </div>
   <div id="multi-setup">
     <div class="setup-group setup-seg" role="group" aria-label="Match mode">
-      <button type="button" data-mmode="timed" data-tip-title="Timed Mode" data-tip="1–60 min countdown. Longest snake at 0:00 wins. Crashes (including head-on) lose 20% length; 3+ snakes drop corpse food.">Timed</button>
-      <button type="button" data-mmode="survival" data-tip-title="Survival Mode" data-tip="Count-up clock with 1–10 Hearts. Last snake standing wins. Crashes cost 1 heart while keeping length as hunger reserve.">Survival</button>
+      <button type="button" data-mmode="timed" data-tip-title="Timed Mode" data-tip="1–60 min countdown. Longest snake at 0:00 wins. Crashes lose 20% length (floor 2); 3+ snakes drop corpse food.">Timed</button>
+      <button type="button" data-mmode="survival" data-tip-title="Survival Mode" data-tip="Length is your life. Crash halves your length; Global Decay drains length and the border shrinks. Drop below 2 and you are out.">Survival</button>
     </div>
     <span class="hud-sep" aria-hidden="true"></span>
     <div class="setup-group" role="group" aria-label="Humans">
@@ -168,7 +168,7 @@ try {
       <button type="button" data-humans="2" data-tip-title="2 Humans" data-tip="Local 2-player: P1 uses WASD, P2 uses Arrow keys (or two Xbox controllers).">2</button>
     </div>
     <span class="hud-sep" aria-hidden="true"></span>
-    <div class="setup-group" role="group" aria-label="AI count" data-tip-title="AI Snakes" data-tip="2–12 total snakes on one board. Click any AI badge on the cards below to cycle Easy / Medium / Hard / Optimal.">
+    <div class="setup-group" role="group" aria-label="AI count" data-tip-title="AI Snakes" data-tip="2–12 total snakes on one board. Click any AI badge on the cards below to cycle Novice / Skilled / Master / Optimal.">
       <span class="setup-label">AI</span>
       <button id="ai-dec" type="button" aria-label="Decrease AI count">−</button>
       <output id="ai-count" class="setup-count">1</output>
@@ -189,25 +189,12 @@ try {
       </div>
     </span>
     <span id="setup-survival" class="setup-wrap" hidden="">
-      <div class="setup-group" role="group" aria-label="Hearts" data-tip-title="Hearts (1–10)" data-tip="Lives per snake. Crashing (including head-on) or starving at Length 2 costs 1 heart; 0 hearts eliminates you.">
-        <span class="setup-label">Hearts</span>
-        <button id="hearts-dec" type="button" aria-label="Decrease hearts">−</button>
-        <output id="hearts-count" class="setup-count">3</output>
-        <button id="hearts-inc" type="button" aria-label="Increase hearts">+</button>
-      </div>
-      <span class="hud-sep" aria-hidden="true"></span>
-      <div class="setup-group" role="group" aria-label="Hunger decay difficulty">
+      <div class="setup-group" role="group" aria-label="Global decay rate">
         <span class="setup-label">Decay</span>
-        <button type="button" data-decay="off" data-tip-title="Decay · Off" data-tip="No regular length drain; Sudden Death still activates escalating −1 decay + 1 contested food once the final 10×10 zone locks (or at 2:00 if Shrink is Off).">Off</button>
-        <button type="button" data-decay="easy" data-tip-title="Decay · Easy" data-tip="15s opening grace, then all alive snakes lose −2 length every 14s (Length 2 loses 1 heart).">Easy</button>
-        <button type="button" data-decay="normal" data-tip-title="Decay · Normal" data-tip="15s opening grace, then all alive snakes lose −2 length every 9s (Length 2 loses 1 heart).">Normal</button>
-        <button type="button" data-decay="hard" data-tip-title="Decay · Hard" data-tip="15s opening grace, then all alive snakes lose −1 length every 4s (Length 2 loses 1 heart).">Hard</button>
-      </div>
-      <span class="hud-sep" aria-hidden="true"></span>
-      <div class="setup-group" role="group" aria-label="Shrinking border">
-        <span class="setup-label">Shrink</span>
-        <button type="button" data-shrink="0" data-tip-title="Shrink · Off" data-tip="Full board stays open; Sudden Death starts at 2:00 (1 contested food + accelerating Decay) to prevent stalemates.">Off</button>
-        <button type="button" data-shrink="1" data-tip-title="Shrink · On" data-tip="Starts after 30s grace, closing every 15s (3s orange warning) into a true 10×10 square, then triggers Sudden Death so a single winner is always decided.">On</button>
+        <button type="button" data-decay="off" data-tip-title="Decay · Off" data-tip="No regular length drain while shrinking. Once the final 10×10 zone locks, −1 / 4s decay kicks in so a single winner is always decided.">Off</button>
+        <button type="button" data-decay="slow" data-tip-title="Decay · Slow" data-tip="15s opening grace, then every alive snake loses −1 length every 8s. Dropping below 2 eliminates you.">Slow</button>
+        <button type="button" data-decay="steady" data-tip-title="Decay · Steady" data-tip="15s opening grace, then every alive snake loses −1 length every 5s. Dropping below 2 eliminates you.">Steady</button>
+        <button type="button" data-decay="fast" data-tip-title="Decay · Fast" data-tip="15s opening grace, then every alive snake loses −1 length every 3s. Dropping below 2 eliminates you.">Fast</button>
       </div>
     </span>
   </div>
@@ -223,44 +210,28 @@ try {
 <dialog id="help2" aria-labelledby="help-title2">
   <div class="settings-heading"><h1 id="help-title2">Multiplayer Rules</h1><button id="help-close2" type="button" aria-label="Close rules">×</button></div>
   <div class="rules-facts">
-    <div class="rules-fact"><span>Modes</span><strong>Timed / Survival</strong></div>
+    <div class="rules-fact"><span>Start / Food</span><strong>Length 2 · +2</strong></div>
     <div class="rules-fact"><span>Speed ramp</span><strong>10 → 14 cells/s</strong></div>
-    <div class="rules-fact"><span>Crash</span><strong>−20% or −1 heart</strong></div>
+    <div class="rules-fact"><span>Crash</span><strong>−20% or ÷2</strong></div>
     <div class="rules-fact"><span>Respawn</span><strong>3s wait · 2s shield</strong></div>
   </div>
   <section class="rules-sec first">
-    <h2>Modes &amp; Board</h2>
+    <h2>Core Rules</h2>
     <div class="rules-list">
-      <div class="rules-row"><b>Players</b><span><em>2 to 12 snakes</em> share one board: 0–2 humans plus AI. Configure mode, roster and obstacles in the setup bar, and click any AI card badge to change its tier before starting. Press <em>Space</em> or <em>Pause</em> anytime to pause; all-AI matches can speed up (<em>1×–15×</em>).</span></div>
-      <div class="rules-row"><b>Timed Mode</b><span>Countdown from <em>1 to 60 minutes</em> (default 3m). Longest snake at 0:00 wins; tied top lengths draw. Speed rises steadily from 10 to 14 cells/s across the match.</span></div>
-      <div class="rules-row"><b>Survival Mode</b><span>Count-up clock with <em>1–10 Hearts</em> (default 3). Last snake with hearts remaining wins (same-tick final ties break by length). Speed ramps 10 → 14 cells/s over the first 3 minutes.</span></div>
-      <div class="rules-row"><b>Global Decay</b><span>In Survival, a single shared timer bar in the top bar drains length from every alive, non-shielded snake at once after a <em>15s opening grace period</em>: <em>Easy</em> (−2 / 14s), <em>Normal</em> (−2 / 9s), <em>Hard</em> (−1 / 4s), or <em>Off</em>. Starving at Length 2 costs 1 heart — eating builds your survival reserve.</span></div>
-      <div class="rules-row"><b>Shrinking Border &amp; Sudden Death</b><span>Optional in Survival (<em>On / Off</em>). After a <em>30s</em> grace period, the walls close inward every <em>15s</em> (with a 3-second orange warning) into a true <em>10×10</em> center square. Once locked (or at <em>2:00</em> with Shrink Off), <em>Sudden Death</em> begins: food drops to <em>1</em> contested piece and Decay accelerates every 15s so even Optimal vs Optimal always decides a single winner with room to spare.</span></div>
-      <div class="rules-row"><b>Food &amp; Obstacles</b><span>All start at Length 2; each yellow food adds <em>+2</em> (up to 4 foods in 2-snake matches, scaling to 14). Optional <em>0–40</em> rotating 1–3 cell obstacle groups build up gradually over the first 30s and then hold within <em>±2</em> (±1 below 5; scaling proportionally as Survival borders shrink), keeping clear of alive heads.</span></div>
+      <div class="rules-row"><b>Shared Basics</b><span><em>2 to 12 snakes</em> share one board (0–2 humans plus AI), starting at Length <em>2</em> with <em>+2</em> per food. Hitting a wall, closed border, obstacle, body, or colliding head-on is a crash. Optional <em>0–40</em> dynamic obstacles build up over 30s and rotate within ±2.</span></div>
+      <div class="rules-row"><b>Timed Mode</b><span>Countdown from <em>1–60 min</em> (default 3m). Crashing loses <em>20% length</em> (min 2, floor 2). Longest snake at 0:00 wins.</span></div>
+      <div class="rules-row"><b>Survival Mode</b><span><em>Length is your life.</em> Crashing <em>halves your length</em> (rounded down); Global Decay drains <em>−1</em> on a shared timer after 15s grace (<em>Off</em>, <em>Slow</em> 8s, <em>Steady</em> 5s, <em>Fast</em> 3s). Dropping below <em>2</em> eliminates you.</span></div>
+      <div class="rules-row"><b>Shrinking Border</b><span>Always active in Survival: after 30s, walls close inward every 15s (with a 3s warning) into a <em>10×10</em> final zone. Once locked, food drops to <em>1</em> and Decay accelerates until one survivor remains.</span></div>
+      <div class="rules-row"><b>Loot &amp; Shield</b><span>In <em>3+ snake matches</em>, crashes drop contestable corpse food (<em>1 per 2 length lost</em>; capped in tight Survival zones). Surviving snakes revive after <em>3s</em> with a <em>2s</em> golden shield (pass through snakes/obstacles and skip Decay; walls and closed borders still kill).</span></div>
     </div>
   </section>
   <section class="rules-sec">
-    <h2>Crashing, Loot &amp; Shield</h2>
-    <div class="penalty-strip" aria-label="Timed crash length loss scale">
-      <div class="penalty-cell"><span>Length 4–18</span><strong>−2 (1 food)</strong></div>
-      <div class="penalty-cell"><span>Length 20–28</span><strong>−4 (2 foods)</strong></div>
-      <div class="penalty-cell"><span>Length 30–38</span><strong>−6 (3 foods)</strong></div>
-      <div class="penalty-cell"><span>Length 40–48</span><strong>−8 (4 foods)</strong></div>
-      <div class="penalty-cell"><span>Length 50+</span><strong>−2 per 10</strong></div>
-    </div>
-    <div class="rules-list">
-      <div class="rules-row"><b>Crashing</b><span>Hitting a wall, closed border, obstacle, your own body, another non-protected snake, or colliding <em>head-on</em> kills the colliding snake(s). In <em>Timed</em>, crashing loses <em>20% length</em> (min 2, floor 2). In <em>Survival</em>, crashing costs <em>1 heart</em> while keeping your current length as hunger buffer; at 0 hearts you are eliminated.</span></div>
-      <div class="rules-row"><b>Dropped Food</b><span>In <em>3+ snake matches</em>, fallen snakes drop contestable framed yellow food along their body: <em>1 per 2 length lost</em> in Timed, or <em>2 foods</em> (1 at Length 2) in Survival. In <em>2-snake matches</em>, no food drops.</span></div>
-      <div class="rules-row"><b>Respawn &amp; Shield</b><span>Surviving snakes revive after <em>3 seconds</em> (solid directional head preview) with a <em>2-second translucent golden shield</em> and head countdown ring. Protected snakes pass safely through snakes and obstacles and skip Decay ticks, while <em>walls and closed borders still kill</em>.</span></div>
-    </div>
-  </section>
-  <section class="rules-sec">
-    <h2>AI Tiers</h2>
-    <div class="rules-tiers" aria-label="AI tiers">
-      <div><b>Easy</b>Slightly below average human: ~200 ms cut-off lag, obstacle BFS &amp; 10-cell dead-end check; keeps chasing food even in tight Survival zones.</div>
-      <div><b>Medium</b>Solid human level: ~100 ms cut-off lag, nearest-food BFS, 18-cell safety &amp; basic shrink-edge / bloat avoidance in Survival.</div>
-      <div><b>Hard</b>Strong tactical AI: 0 ms reflex, exact Voronoi 1-food race, tail-safe flood-fill &amp; head-on dodge; stops bloating in tight Survival arenas.</div>
-      <div><b>Optimal</b>Mode-aware Apex engine: Bellman 3-food/corpse tours &amp; 5-ply 1v1 / 4-ply FFA Alpha-Beta in Timed; dynamic hunger reserve, anti-bloat coiling, deliberate opponent wall-off traps &amp; heart-aware killing in Survival.</div>
+    <h2>AI Skill Tiers</h2>
+    <div class="rules-tiers" aria-label="AI skill tiers">
+      <div><b>Novice</b>Casual play: ~200 ms reaction lag, basic obstacle BFS, 10-cell dead-end check &amp; mild shrink-edge dodge.</div>
+      <div><b>Skilled</b>Solid human level: ~100 ms lag, nearest-food BFS, 18-cell safety &amp; shrink/starvation awareness.</div>
+      <div><b>Master</b>Sharp tactical AI: 0 ms reflex, exact Voronoi 1-food race, tail-safe flood-fill, dead-corridor &amp; head-on dodge.</div>
+      <div><b>Optimal</b>Mode-aware Apex engine: 3-food/corpse Bellman tours, 5-ply 1v1 / 4-ply FFA Alpha-Beta Minimax, length-life risk economics, wall-pin control &amp; deliberate opponent trapping.</div>
     </div>
   </section>
   <section class="rules-sec">
@@ -318,13 +289,13 @@ try {
       <div class="lab-row">
         <select id="arena-mode" class="lab-select" aria-label="Benchmark preset">
           <option value="multi-current">Multi · Current Setup</option>
-          <option value="multi-ladder">Timed · 4-AI Tier Ladder</option>
-          <option value="multi-opt-hard">Timed · Optimal vs Hard (1v1)</option>
-          <option value="multi-opt-med">Timed · Optimal vs Medium (1v1)</option>
-          <option value="surv-ladder">Survival · 4-AI Ladder (Normal + Shrink)</option>
-          <option value="surv-hard">Survival · 4-AI Hard + Shrink (10 Obs)</option>
-          <option value="surv-opt-hard">Survival · Optimal vs Hard (1v1)</option>
-          <option value="surv-brawl">Survival · 6-AI Brawl (Normal + Shrink)</option>
+          <option value="multi-ladder">Timed · 4-AI Skill Ladder</option>
+          <option value="multi-opt-hard">Timed · Optimal vs Master (1v1)</option>
+          <option value="multi-opt-med">Timed · Optimal vs Skilled (1v1)</option>
+          <option value="surv-ladder">Survival · 4-AI Ladder (Steady Decay)</option>
+          <option value="surv-hard">Survival · 4-AI Fast Decay (10 Obs)</option>
+          <option value="surv-opt-hard">Survival · Optimal vs Master (1v1)</option>
+          <option value="surv-brawl">Survival · 6-AI Brawl (Steady Decay)</option>
           <option value="1p-easy">1P · Easy (Hamiltonian, 20×14)</option>
           <option value="1p-normal">1P · Normal (22 obstacles)</option>
           <option value="1p-hard">1P · Hard (36 obstacles)</option>

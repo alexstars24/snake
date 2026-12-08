@@ -280,19 +280,14 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2, body:no
 .m-status.is-dead { color:#a8a69e; }
 .m-status.is-out { color:#7a7870; }
 .m-right { display:flex; flex-direction:column; align-items:flex-end; gap:2px; flex-shrink:0; }
-.m-hearts { display:inline-flex; align-items:center; gap:2px; line-height:1; color:var(--orange);
-  font-size:11px; font-variant-numeric:tabular-nums; user-select:none; }
-.m-hearts[hidden] { display:none; }
-.m-hearts svg { width:10px; height:10px; display:block; flex-shrink:0; }
-.m-hearts svg.is-empty { color:#3d3d38; }
 .m-card.out { opacity:.32; }
 .m-len { font-size:clamp(24px,3.4vh,34px); line-height:1; font-weight:normal;
   color:var(--snake-color,var(--white)); font-variant-numeric:lining-nums tabular-nums;
-  letter-spacing:-.04em; user-select:none; flex-shrink:0; }
+  letter-spacing:-.04em; user-select:none; flex-shrink:0; transition:opacity .15s; }
+.m-len.is-fragile { text-decoration:underline; text-decoration-color:rgba(217,119,87,.72); text-underline-offset:3px; text-decoration-thickness:1.5px; }
 #multi-players[data-density="medium"] { gap:6px; }
 #multi-players[data-density="medium"] .m-card { padding:4px 8px 4px 7px; gap:6px; }
 #multi-players[data-density="medium"] .m-len { font-size:clamp(20px,2.7vh,26px); }
-#multi-players[data-density="medium"] .m-hearts svg { width:9px; height:9px; }
 #multi-players[data-density="compact"] { gap:5px 6px; }
 #multi-players[data-density="compact"] .m-card { padding:4px 7px 4px 6px; gap:5px; }
 #multi-players[data-density="compact"] .m-name { font-size:11px; }
@@ -300,8 +295,6 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2, body:no
 #multi-players[data-density="compact"] .m-tier:disabled { padding:0; }
 #multi-players[data-density="compact"] .m-status { font-size:10px; height:12px; line-height:12px; }
 #multi-players[data-density="compact"] .m-len { font-size:clamp(17px,2.1vh,21px); }
-#multi-players[data-density="compact"] .m-hearts { font-size:10px; gap:1.5px; }
-#multi-players[data-density="compact"] .m-hearts svg { width:8px; height:8px; }
 @media (max-width:960px) {
   #multi-players[data-density="compact"] { grid-template-columns:repeat(4, minmax(0,1fr)); }
 }

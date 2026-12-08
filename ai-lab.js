@@ -125,13 +125,15 @@
   const arenaResults = document.getElementById('arena-results');
   let arenaToken = 0;
 
+  const TIER_NAME = { easy: 'Novice', medium: 'Skilled', hard: 'Master', optimal: 'Optimal' };
+  const tierName = id => TIER_NAME[id] || id;
   function getCurrentMultiCfg() {
     if (modes[2] && modes[2].getConfig) return modes[2].getConfig();
     return {
       mode: 'timed',
       roster: modes[2].getRoster ? modes[2].getRoster() : ['optimal', 'hard'],
       obstacles: modes[2].getObstacles ? modes[2].getObstacles() : 0,
-      hearts: 3, decay: 'normal', shrink: true
+      decay: 'steady'
     };
   }
   function boardSizeForN(n) {
@@ -149,17 +151,17 @@
       const [bCols, bRows] = boardSizeForN(r.length);
       if (cfg.mode === 'survival') {
         const decLbl = cfg.decay === 'off' ? 'Decay Off' : ('Decay ' + cfg.decay[0].toUpperCase() + cfg.decay.slice(1));
-        return 'Survival · ' + r.length + ' snakes · ' + cfg.hearts + '♥ · ' + decLbl + (cfg.shrink ? ' · Shrink' : ' · No Shrink') + ' · ' + cfg.obstacles + ' obs · ' + bCols + '×' + bRows + ' board' + (hasHuman ? ' (Humans as Optimal AI).' : '.');
+        return 'Survival · ' + r.length + ' snakes · ' + decLbl + ' · ' + cfg.obstacles + ' obs · ' + bCols + '×' + bRows + ' board' + (hasHuman ? ' (Humans as Optimal AI).' : '.');
       }
       return 'Timed · ' + r.length + ' snakes · ' + cfg.obstacles + ' obstacles · ' + bCols + '×' + bRows + ' board · 90s sim each' + (hasHuman ? ' (Human slots simulated as Optimal AI).' : '.');
     }
-    if (m === 'multi-ladder') return 'Timed · 4 AIs (Easy / Medium / Hard / Optimal) · 0 obstacles · 50×28 board · 90s sim each.';
-    if (m === 'multi-opt-hard') return 'Timed · 1v1 Optimal vs Hard · 0 obstacles · 44×26 board · 90s sim each.';
-    if (m === 'multi-opt-med') return 'Timed · 1v1 Optimal vs Medium · 0 obstacles · 44×26 board · 90s sim each.';
-    if (m === 'surv-ladder') return 'Survival · 4 AIs (Easy / Medium / Hard / Optimal) · 3♥ · Normal Decay + Shrink · 0 obs · 50×28 board.';
-    if (m === 'surv-hard') return 'Survival · 4 AIs (Easy / Medium / Hard / Optimal) · 3♥ · Hard Decay (−1/4s) + Shrink · 10 obs · 50×28 board.';
-    if (m === 'surv-opt-hard') return 'Survival · 1v1 Optimal vs Hard · 3♥ · Normal Decay + Shrink · 0 obs · 44×26 board.';
-    if (m === 'surv-brawl') return 'Survival · 6 AIs (Optimal / 2 Hard / 2 Medium / Easy) · 3♥ · Normal Decay + Shrink · 10 obs · 52×30 board.';
+    if (m === 'multi-ladder') return 'Timed · 4 AIs (Novice / Skilled / Master / Optimal) · 0 obstacles · 50×28 board · 90s sim each.';
+    if (m === 'multi-opt-hard') return 'Timed · 1v1 Optimal vs Master · 0 obstacles · 44×26 board · 90s sim each.';
+    if (m === 'multi-opt-med') return 'Timed · 1v1 Optimal vs Skilled · 0 obstacles · 44×26 board · 90s sim each.';
+    if (m === 'surv-ladder') return 'Survival · 4 AIs (Novice / Skilled / Master / Optimal) · Steady Decay (−1/5s) · 0 obs · 50×28 board.';
+    if (m === 'surv-hard') return 'Survival · 4 AIs (Novice / Skilled / Master / Optimal) · Fast Decay (−1/3s) · 10 obs · 50×28 board.';
+    if (m === 'surv-opt-hard') return 'Survival · 1v1 Optimal vs Master · Steady Decay (−1/5s) · 0 obs · 44×26 board.';
+    if (m === 'surv-brawl') return 'Survival · 6 AIs (Optimal / 2 Master / 2 Skilled / Novice) · Steady Decay (−1/5s) · 10 obs · 52×30 board.';
     if (m === '1p-easy') return '1P Easy Hamiltonian solver · 0 obstacles · 20×14 board · up to 12,000 steps.';
     if (m === '1p-normal') return '1P Normal tail-safe solver · 22 obstacles · 40×24 board · 3,500 steps.';
     return '1P Hard tail-safe solver · 36 obstacles · 40×24 board · 3,500 steps.';
@@ -217,22 +219,22 @@
       if (mode === 'multi-current') {
         rosterIds = cfg.roster.map(r => (r.startsWith('human') ? 'optimal' : r));
         benchObs = cfg.obstacles;
-        if (isSurvRun) survOpts = { hearts: cfg.hearts, decay: cfg.decay, shrink: cfg.shrink, obstacleCount: benchObs };
+        if (isSurvRun) survOpts = { decay: cfg.decay, obstacleCount: benchObs };
       } else if (mode === 'multi-ladder') rosterIds = ['easy', 'medium', 'hard', 'optimal'];
       else if (mode === 'multi-opt-hard') rosterIds = ['optimal', 'hard'];
       else if (mode === 'multi-opt-med') rosterIds = ['optimal', 'medium'];
       else if (mode === 'surv-ladder') {
         rosterIds = ['easy', 'medium', 'hard', 'optimal'];
-        survOpts = { hearts: 3, decay: 'normal', shrink: true, obstacleCount: 0 };
+        survOpts = { decay: 'steady', obstacleCount: 0 };
       } else if (mode === 'surv-hard') {
         rosterIds = ['easy', 'medium', 'hard', 'optimal'];
-        survOpts = { hearts: 3, decay: 'hard', shrink: true, obstacleCount: 10 };
+        survOpts = { decay: 'fast', obstacleCount: 10 };
       } else if (mode === 'surv-opt-hard') {
         rosterIds = ['optimal', 'hard'];
-        survOpts = { hearts: 3, decay: 'normal', shrink: true, obstacleCount: 0 };
+        survOpts = { decay: 'steady', obstacleCount: 0 };
       } else {
         rosterIds = ['optimal', 'hard', 'hard', 'medium', 'medium', 'easy'];
-        survOpts = { hearts: 3, decay: 'normal', shrink: true, obstacleCount: 10 };
+        survOpts = { decay: 'steady', obstacleCount: 10 };
       }
 
       const N = rosterIds.length;
@@ -241,7 +243,7 @@
       let done = 0;
 
       if (isSurvRun) {
-        const hSum = new Array(N).fill(0), survSum = new Array(N).fill(0);
+        const peakSum = new Array(N).fill(0), survSum = new Array(N).fill(0);
         let finCnt = 0, sdCnt = 0, matchSum = 0;
         const opts = Object.assign({ cols: bCols, rows: bRows }, survOpts);
         function nextSurv() {
@@ -253,7 +255,7 @@
           if (r.suddenDeath) sdCnt++;
           matchSum += r.timeMs || 0;
           for (let i = 0; i < N; i++) {
-            hSum[i] += r.hearts[i];
+            peakSum[i] += (r.peakLengths ? r.peakLengths[i] : r.lengths[i]) || 0;
             survSum[i] += (r.survMs ? r.survMs[i] : r.timeMs) || 0;
             dSum[i] += r.deaths[i];
             msSum[i] += r.avgMs[i];
@@ -261,11 +263,11 @@
           const topWins = Math.max(...wins);
           arenaBar.style.width = Math.round((done / total) * 100) + '%';
           arenaStatus.textContent = 'Running Survival ' + done + ' / ' + total + '...';
-          arenaResults.innerHTML = '<table class="lab-table"><thead><tr><th>Snake</th><th>Wins</th><th>Avg ♥</th><th>Surv</th><th>Dth</th><th>ms</th></tr></thead><tbody>' +
-            rosterIds.map((id, i) => '<tr class="' + (wins[i] === topWins && topWins > 0 ? 'is-top' : '') + '"><td>#' + (i + 1) + ' ' + id + '</td><td>' + wins[i] + '</td><td>' + (hSum[i] / done).toFixed(1) + '</td><td>' + Math.round(survSum[i] / done / 1000) + 's</td><td>' + (dSum[i] / done).toFixed(1) + '</td><td>' + (msSum[i] / done).toFixed(2) + '</td></tr>').join('') +
+          arenaResults.innerHTML = '<table class="lab-table"><thead><tr><th>Snake</th><th>Wins</th><th>Peak</th><th>Surv</th><th>Dth</th><th>ms</th></tr></thead><tbody>' +
+            rosterIds.map((id, i) => '<tr class="' + (wins[i] === topWins && topWins > 0 ? 'is-top' : '') + '"><td>#' + (i + 1) + ' ' + tierName(id) + '</td><td>' + wins[i] + '</td><td>' + (peakSum[i] / done).toFixed(1) + '</td><td>' + Math.round(survSum[i] / done / 1000) + 's</td><td>' + (dSum[i] / done).toFixed(1) + '</td><td>' + (msSum[i] / done).toFixed(2) + '</td></tr>').join('') +
             '</tbody></table>' +
-            '<p class="lab-note">Avg match: ' + Math.round(matchSum / done / 1000) + 's · Finished: ' + finCnt + '/' + done + ' · Sudden Death: ' + sdCnt + '/' + done + '.</p>' +
-            '<p class="lab-note">Avg ♥ = remaining hearts; Surv = avg survival time; Dth = deaths/match; ms = compute time/move.</p>';
+            '<p class="lab-note">Avg match: ' + Math.round(matchSum / done / 1000) + 's · Finished: ' + finCnt + '/' + done + ' · Final 10×10: ' + sdCnt + '/' + done + '.</p>' +
+            '<p class="lab-note">Peak = avg peak length; Surv = avg survival time; Dth = crashes/match; ms = compute time/move.</p>';
           if (done < total) setTimeout(nextSurv, 12);
           else { arenaRunBtn.disabled = false; arenaStopBtn.disabled = true; arenaStatus.textContent = 'Completed ' + total + ' Survival matches.'; }
         }
@@ -283,7 +285,7 @@
           arenaBar.style.width = Math.round((done / total) * 100) + '%';
           arenaStatus.textContent = 'Running match ' + done + ' / ' + total + ' (90s sim each)...';
           arenaResults.innerHTML = '<table class="lab-table"><thead><tr><th>Snake</th><th>Wins</th><th>Avg Len</th><th>Dth</th><th>ms</th></tr></thead><tbody>' +
-            rosterIds.map((id, i) => '<tr class="' + (wins[i] === topWins && topWins > 0 ? 'is-top' : '') + '"><td>#' + (i + 1) + ' ' + id + '</td><td>' + wins[i] + '</td><td>' + (lenSum[i] / done).toFixed(1) + '</td><td>' + (dSum[i] / done).toFixed(1) + '</td><td>' + (msSum[i] / done).toFixed(2) + '</td></tr>').join('') +
+            rosterIds.map((id, i) => '<tr class="' + (wins[i] === topWins && topWins > 0 ? 'is-top' : '') + '"><td>#' + (i + 1) + ' ' + tierName(id) + '</td><td>' + wins[i] + '</td><td>' + (lenSum[i] / done).toFixed(1) + '</td><td>' + (dSum[i] / done).toFixed(1) + '</td><td>' + (msSum[i] / done).toFixed(2) + '</td></tr>').join('') +
             '</tbody></table>' + (draws ? '<p class="lab-note">Draws: ' + draws + '</p>' : '') +
             '<p class="lab-note">Avg Len = final length; Dth = crashes per match; ms = avg compute time per move.</p>';
           if (done < total) setTimeout(nextMulti, 12);

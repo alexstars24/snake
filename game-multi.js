@@ -28,11 +28,7 @@
   const setupSurvivalEl = document.getElementById('setup-survival');
   const timeSlider = document.getElementById('multi-time');
   const timeNumInput = document.getElementById('multi-time-num');
-  const heartsDecBtn = document.getElementById('hearts-dec');
-  const heartsIncBtn = document.getElementById('hearts-inc');
-  const heartsCountEl = document.getElementById('hearts-count');
   const decayBtns = Array.from(setupEl.querySelectorAll('[data-decay]'));
-  const shrinkBtns = Array.from(setupEl.querySelectorAll('[data-shrink]'));
   const pauseBtn2 = document.getElementById('pause-multi');
   const resetBtn2 = document.getElementById('reset-multi');
   const speedBtn = document.getElementById('speed-multi');
@@ -49,24 +45,24 @@
     '#6fb8ad', '#d16c78', '#9c96d4', '#b5a886', '#7294cf', '#a6c48a'
   ];
   const AI_TIERS = ['easy', 'medium', 'hard', 'optimal'];
-  const TIER_LABEL = { easy:'Easy', medium:'Medium', hard:'Hard', optimal:'Optimal' };
+  const TIER_LABEL = { easy:'Novice', medium:'Skilled', hard:'Master', optimal:'Optimal' };
   const TIER_TIP = {
-    easy:    'Slightly below average human · ~200 ms cut-off lag, obstacle BFS & 10-cell dead-end check (still chases food in tight Survival zones).',
-    medium:  'Solid human level · ~100 ms cut-off lag, nearest-food BFS, 18-cell safety & basic shrink-edge avoidance in Survival.',
-    hard:    'Strong tactical AI · 0 ms reflex, Voronoi 1-food race, tail-safe flood-fill & head-on dodge; conserves space once fed in Survival.',
-    optimal: 'Mode-aware Apex engine · Bellman 3-food tours & 5-ply Alpha-Beta in Timed; anti-bloat coiling, deliberate opponent wall-off squeeze & heart-aware trapping in Survival.'
+    easy:    'Novice · Casual play (~200 ms reaction lag, obstacle BFS, 10-cell dead-end check & mild shrink-edge dodge).',
+    medium:  'Skilled · Solid human level (~100 ms lag, nearest-food BFS, 18-cell safety & shrink/starvation awareness).',
+    hard:    'Master · Sharp tactical AI (0 ms reflex, exact Voronoi 1-food race, tail-safe flood-fill, dead-corridor & head-on dodge).',
+    optimal: 'Optimal · Mode-aware Apex engine (3-food/corpse Bellman tours, 5-ply 1v1 / 4-ply FFA Alpha-Beta, length-life risk economics, wall-pin control & deliberate opponent trapping).'
   };
   const CONFIG_STORAGE = 'snake-multi-config-v1';
   const START_SPEED = 10, MAX_SPEED = 14;
   const MIN_MINUTES = 1, MAX_MINUTES = 60, DEFAULT_MINUTES = 3;
-  const MIN_HEARTS = 1, MAX_HEARTS = 10, DEFAULT_HEARTS = 3;
   const DECAY_PRESETS = {
     off: null,
-    easy:   { grace: 15000, interval: 14000, amount: 2 },
-    normal: { grace: 15000, interval: 9000,  amount: 2 },
-    hard:   { grace: 15000, interval: 4000,  amount: 1 }
+    slow:   { grace: 15000, interval: 8000, amount: 1 },
+    steady: { grace: 15000, interval: 5000, amount: 1 },
+    fast:   { grace: 15000, interval: 3000, amount: 1 }
   };
-  const SHRINK_START_MS = 30000, SHRINK_INTERVAL_MS = 15000, SHRINK_WARN_MS = 3000, MIN_ARENA = 10, SD_NO_SHRINK_MS = 120000;
+  const DECAY_MIGRATE = { easy: 'slow', normal: 'steady', hard: 'fast' };
+  const SHRINK_START_MS = 30000, SHRINK_INTERVAL_MS = 15000, SHRINK_WARN_MS = 3000, MIN_ARENA = 10;
   const COUNTDOWN_MS = 3000, RESPAWN_MS = 3000, INVULN_MS = 2000;
   const START_LENGTH = 2, GROWTH = 2, FOOD_DELAY = [2000,5000], FOOD_SD_DELAY = [2600,4000];
   const crashPenalty = len => Math.min(len - START_LENGTH, Math.max(2, Math.floor(len / 10) * 2));
@@ -95,9 +91,7 @@
   let aiTiers = ['optimal'];
   let obstacleCount = 0;
   let matchMinutes = DEFAULT_MINUTES;
-  let startHearts = DEFAULT_HEARTS;
-  let decayTier = 'normal'; // 'off' | 'easy' | 'normal' | 'hard'
-  let shrinkEnabled = true;
+  let decayTier = 'steady'; // 'off' | 'slow' | 'steady' | 'fast'
   try {
     const saved = JSON.parse(localStorage.getItem(CONFIG_STORAGE));
     if (saved && Number.isInteger(saved.humans) && saved.humans >= 0 && saved.humans <= 2 && Array.isArray(saved.aiTiers)) {
@@ -113,9 +107,8 @@
         matchMinutes = Math.min(MAX_MINUTES, saved.minutes);
       }
       if (saved.mode === 'timed' || saved.mode === 'survival') multiMode = saved.mode;
-      if (Number.isInteger(saved.hearts) && saved.hearts >= MIN_HEARTS && saved.hearts <= MAX_HEARTS) startHearts = saved.hearts;
-      if (saved.decay in DECAY_PRESETS) decayTier = saved.decay;
-      if (typeof saved.shrink === 'boolean') shrinkEnabled = saved.shrink;
+      const mappedDecay = DECAY_MIGRATE[saved.decay] || saved.decay;
+      if (mappedDecay in DECAY_PRESETS) decayTier = mappedDecay;
     }
   } catch (_) {}
   const matchDurationMs = () => matchMinutes * 60000;
@@ -138,7 +131,7 @@
     try {
       localStorage.setItem(CONFIG_STORAGE, JSON.stringify({
         mode: multiMode, humans: humanCount, aiTiers, obstacles: obstacleCount,
-        minutes: matchMinutes, hearts: startHearts, decay: decayTier, shrink: shrinkEnabled
+        minutes: matchMinutes, decay: decayTier
       }));
     } catch (_) {}
   }
@@ -154,12 +147,12 @@
   let lastCountSecond = 0, accumulator = 0, lastFrame = 0, resultText = '', winnerColor = palette.white, geometry;
   let nextFoodIn = 0, matchTime = 0, nextObstacle = Infinity;
   let obstaclesEstablished = false, obstaclesChangedDuringGrowth = false;
-  let decayPhase = 'off', decayLeft = 0, decayPulseMs = 0, shrinkX = 0, shrinkY = 0, shrinkLeft = 0, lastShrinkWarnSec = 0, suddenDeathStart = -1, nextOutRank = 0, eventSeq = 0;
+  let decayPhase = 'off', decayLeft = 0, decayPulseMs = 0, shrinkX = 0, shrinkY = 0, shrinkLeft = 0, lastShrinkWarnSec = 0, shrinkFlashMs = 0, suddenDeathStart = -1, nextOutRank = 0, eventSeq = 0;
   let uiCards = [];
 
   const liveBounds = () => ({ minX: shrinkX, maxX: cols - 1 - shrinkX, minY: shrinkY, maxY: rows - 1 - shrinkY });
   const inLiveBounds = (x, y) => x >= shrinkX && x <= cols - 1 - shrinkX && y >= shrinkY && y <= rows - 1 - shrinkY;
-  const canShrinkMore = () => isSurvival() && shrinkEnabled && (shrinkX < maxShrinkX() || shrinkY < maxShrinkY());
+  const canShrinkMore = () => isSurvival() && (shrinkX < maxShrinkX() || shrinkY < maxShrinkY());
   const nextShrinkDelta = () => {
     const remX = Math.max(0, maxShrinkX() - shrinkX), remY = Math.max(0, maxShrinkY() - shrinkY);
     const dy = remY > 0 ? 1 : 0;
@@ -270,7 +263,7 @@
         tierBtn.textContent = TIER_LABEL[role] || 'Optimal';
         tierBtn.dataset.tipTitle = 'AI · ' + (TIER_LABEL[role] || 'Optimal');
         tierBtn.dataset.tip = TIER_TIP[role] || TIER_TIP.optimal;
-        tierBtn.dataset.tipMeta = canEditRoster() ? 'Click to cycle Easy / Medium / Hard / Optimal' : '';
+        tierBtn.dataset.tipMeta = canEditRoster() ? 'Click to cycle Novice / Skilled / Master / Optimal' : '';
         tierBtn.addEventListener('click', () => {
           tierBtn.blur();
           if (!canEditRoster()) return;
@@ -285,28 +278,14 @@
       meta.append(head, status);
       const right = document.createElement('div');
       right.className = 'm-right';
-      const hearts = document.createElement('span');
-      hearts.className = 'm-hearts';
-      hearts.hidden = !isSurvival();
       const len = document.createElement('output');
       len.className = 'm-len';
       len.textContent = '2';
-      right.append(len, hearts);
+      right.append(len);
       card.append(meta, right);
       multiPlayersEl.appendChild(card);
-      return { card, tierBtn, status, hearts, len, statusText:'', statusCls:'', heartsKey:'', lenText:'', dim:false, out:false, leading:false };
+      return { card, tierBtn, status, len, statusText:'', statusCls:'', lenText:'', fragile:false, dim:false, out:false, leading:false };
     });
-  }
-
-  const HEART_FULL_SVG = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 14.2 6.8 13.1C2.9 9.6 1 7.7 1 5.2 1 3.2 2.6 1.7 4.6 1.7c1.2 0 2.4.6 3.4 1.6 1-1 2.2-1.6 3.4-1.6 2 0 3.6 1.5 3.6 3.5 0 2.5-1.9 4.4-5.8 7.9L8 14.2Z"/></svg>';
-  const HEART_EMPTY_SVG = '<svg class="is-empty" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 13.8 6.9 12.8C3.2 9.5 1.4 7.7 1.4 5.3 1.4 3.5 2.8 2.1 4.6 2.1c1.2 0 2.3.6 3.4 1.7 1.1-1.1 2.2-1.7 3.4-1.7 1.8 0 3.2 1.4 3.2 3.2 0 2.4-1.8 4.2-5.5 7.5L8 13.8Z"/></svg>';
-  function renderHeartsMarkup(cur, max) {
-    if (max <= 5) {
-      let s = '';
-      for (let k = 0; k < max; k++) s += k < cur ? HEART_FULL_SVG : HEART_EMPTY_SVG;
-      return s;
-    }
-    return HEART_FULL_SVG + '<span>' + cur + '/' + max + '</span>';
   }
 
   modeBtns.forEach(btn => btn.addEventListener('click', () => {
@@ -315,29 +294,11 @@
     multiMode = btn.dataset.mmode === 'survival' ? 'survival' : 'timed';
     saveConfig(); reset();
   }));
-  heartsDecBtn.addEventListener('click', () => {
-    heartsDecBtn.blur();
-    if (!canEditRoster() || startHearts <= MIN_HEARTS) return;
-    startHearts--;
-    saveConfig(); reset();
-  });
-  heartsIncBtn.addEventListener('click', () => {
-    heartsIncBtn.blur();
-    if (!canEditRoster() || startHearts >= MAX_HEARTS) return;
-    startHearts++;
-    saveConfig(); reset();
-  });
   decayBtns.forEach(btn => btn.addEventListener('click', () => {
     btn.blur();
     if (!canEditRoster()) return;
     const d = btn.dataset.decay;
     if (d in DECAY_PRESETS) { decayTier = d; saveConfig(); reset(); }
-  }));
-  shrinkBtns.forEach(btn => btn.addEventListener('click', () => {
-    btn.blur();
-    if (!canEditRoster()) return;
-    shrinkEnabled = btn.dataset.shrink === '1';
-    saveConfig(); reset();
   }));
 
   humanBtns.forEach(btn => btn.addEventListener('click', () => {
@@ -430,7 +391,7 @@
     const tail = { x:x-dir[0], y:y-dir[1] };
     return { id, role, dir, turns:[], body:[{x,y},tail], prevTail:{...tail}, moved:false, alive:true,
       invuln:0, respawnIn:0, plan:null, ghost:null, crashPop:null, lastLoss:0, lastReason:'',
-      hearts:startHearts, eliminated:false, rank:0, peakLen:START_LENGTH, deaths:0, elimTime:null, elimEvent:0,
+      eliminated:false, rank:0, peakLen:START_LENGTH, deaths:0, elimTime:null, elimEvent:0,
       nextLength:START_LENGTH, intent:'', latencyMs:0 };
   }
 
@@ -488,6 +449,7 @@
     suddenDeathStart = -1;
     shrinkLeft = canShrinkMore() ? SHRINK_START_MS : 0;
     lastShrinkWarnSec = 0;
+    shrinkFlashMs = 0;
     const dp = isSurvival() ? DECAY_PRESETS[decayTier] : null;
     decayPhase = dp ? 'grace' : 'off';
     decayLeft = dp ? dp.grace : 0;
@@ -799,29 +761,32 @@
     p.ghost = { body:p.body.map(c => ({...c})), prevTail:{...p.prevTail}, dir:p.dir, age:0 };
     p.alive = false; p.plan = null; p.turns = []; p.lastReason = reason; p.deaths++;
     if (isSurvival()) {
-      p.hearts = Math.max(0, p.hearts - 1);
-      p.lastLoss = 0;
+      const curLen = p.body.length;
+      const halved = reason === 'starve' ? 0 : Math.floor(curLen / 2);
+      const elim = halved < START_LENGTH;
+      const loss = elim ? curLen : (curLen - halved);
       const b = liveBounds();
       const liveArea = Math.max(1, (b.maxX - b.minX + 1) * (b.maxY - b.minY + 1));
       const maxFitLen = Math.max(START_LENGTH, Math.floor(liveArea * 0.25));
-      p.nextLength = Math.max(START_LENGTH, Math.min(p.body.length, maxFitLen));
-      const dropCount = p.body.length <= START_LENGTH ? 1 : 2;
-      if (p.hearts === 0) {
+      p.lastLoss = loss;
+      if (elim) {
         p.eliminated = true;
+        p.nextLength = 0;
         p.elimTime = matchTime;
         p.elimEvent = eventSeq;
         p.rank = nextOutRank--;
         p.respawnIn = 0;
       } else {
+        p.nextLength = Math.max(START_LENGTH, Math.min(halved, maxFitLen));
         p.respawnIn = RESPAWN_MS;
       }
       p.crashPop = {
         x: Math.max(0, Math.min(cols - 1, head.x)),
         y: Math.max(0, Math.min(rows - 1, head.y)),
-        label: reason === 'starve' ? 'Starved' : (p.hearts === 0 ? 'Out' : '−1 ♥'),
+        label: reason === 'starve' ? 'Starved' : (elim ? 'Out' : ('−' + loss)),
         age: 0
       };
-      return dropCount;
+      return Math.min(4, Math.max(elim ? 1 : 0, Math.floor(loss / GROWTH)));
     }
     const loss = crashPenalty(p.body.length);
     p.crashPop = {
@@ -840,18 +805,17 @@
     const dc = currentDecayCfg();
     if (!isSurvival() || !dc) return;
     eventSeq++;
-    const amt = dc.amount || 2;
+    const amt = dc.amount || 1;
     decayPulseMs = 380;
     let anyDeath = false, anyTrim = false;
     const corpseDrops = [];
     for (const p of players) {
       if (!p.alive || p.invuln > 0) continue;
-      if (p.body.length > START_LENGTH) {
-        const trim = Math.min(amt, p.body.length - START_LENGTH);
-        p.body.length -= trim;
+      if (p.body.length - amt >= START_LENGTH) {
+        p.body.length -= amt;
         p.prevTail = { ...p.body[p.body.length - 1] };
         const h = p.body[0];
-        p.crashPop = { x: h.x, y: h.y, label: '−' + trim, age: 0 };
+        p.crashPop = { x: h.x, y: h.y, label: '−' + amt, age: 0 };
         anyTrim = true;
       } else {
         anyDeath = true;
@@ -874,6 +838,7 @@
     shrinkY += d.dy;
     shrinkLeft = canShrinkMore() ? SHRINK_INTERVAL_MS : 0;
     lastShrinkWarnSec = 0;
+    shrinkFlashMs = 420;
     foods = foods.filter(f => inLiveBounds(f.x, f.y));
     obstacles = obstacles.filter(o => o.cells.every(c => inLiveBounds(c.x, c.y)));
     if (obstacleCount > 0) {
@@ -1060,18 +1025,18 @@
     const obsTag = obstacleCount > 0 ? (' · ' + obstacleCount + ' Obs') : '';
     if (surv) {
       const decLbl = decayTier === 'off' ? 'Decay Off' : ('Decay ' + decayTier[0].toUpperCase() + decayTier.slice(1));
-      resultsMetaEl.textContent = 'Survival · ' + startHearts + '♥ · ' + decLbl + (shrinkEnabled ? ' · Shrink' : '') + obsTag + ' · ' + formatClockMs(matchTime) + (isSuddenDeath() ? ' · Sudden Death' : '');
-      resultsTheadEl.innerHTML = '<tr><th>#</th><th>Snake</th><th>Hearts</th><th>Len / Peak</th><th>Deaths</th><th>Time</th></tr>';
+      resultsMetaEl.textContent = 'Survival · ' + decLbl + obsTag + ' · ' + formatClockMs(matchTime) + (isSuddenDeath() ? ' · Final 10×10' : '');
+      resultsTheadEl.innerHTML = '<tr><th>#</th><th>Snake</th><th>Length</th><th>Peak</th><th>Deaths</th><th>Time</th></tr>';
       resultsTbodyEl.innerHTML = standings.map(s => {
         const col = COLORS[s.i % COLORS.length];
         const rowCls = s.place === 1 ? 'is-win' : (s.p.eliminated ? 'is-out' : '');
-        const heartsCell = s.p.eliminated ? 'Out' : ('<span class="results-hearts">♥ ' + s.p.hearts + '</span>');
+        const lenCell = s.p.eliminated ? '—' : String(s.len);
         const timeCell = s.p.eliminated ? formatClockMs(s.p.elimTime || 0) : 'Survived';
         const roleTag = isHumanRole(s.p.role) ? roleLabel(s.p.role) : (TIER_LABEL[s.p.role] || 'Optimal');
         return '<tr class="' + rowCls + '"><td>#' + s.place + '</td>' +
           '<td><span class="results-swatch" style="background:' + col + '"></span>' + playerShortName(s.i) + '<span class="results-role">' + roleTag + '</span></td>' +
-          '<td>' + heartsCell + '</td>' +
-          '<td>' + s.len + ' / ' + s.peak + '</td>' +
+          '<td>' + lenCell + '</td>' +
+          '<td>' + s.peak + '</td>' +
           '<td>' + s.p.deaths + '</td>' +
           '<td>' + timeCell + '</td></tr>';
       }).join('');
@@ -1098,7 +1063,7 @@
     const surv = isSurvival();
     const entries = players.map((p, i) => ({
       i, p,
-      len: p.alive ? p.body.length : p.nextLength,
+      len: p.eliminated ? 0 : (p.alive ? p.body.length : p.nextLength),
       peak: Math.max(p.peakLen || START_LENGTH, p.alive ? p.body.length : p.nextLength),
       name: playerFullName(i),
       place: 1
@@ -1107,15 +1072,15 @@
       entries.sort((a, b) => {
         const aSurv = a.p.eliminated ? 0 : 1, bSurv = b.p.eliminated ? 0 : 1;
         if (aSurv !== bSurv) return bSurv - aSurv;
-        if (aSurv && bSurv) return (b.p.hearts - a.p.hearts) || (b.len - a.len) || (a.p.deaths - b.p.deaths);
+        if (aSurv && bSurv) return (b.len - a.len) || (b.peak - a.peak) || (a.p.deaths - b.p.deaths);
         if (a.p.elimEvent !== b.p.elimEvent) return b.p.elimEvent - a.p.elimEvent;
-        return (b.len - a.len) || (b.peak - a.peak) || (a.p.deaths - b.p.deaths);
+        return (b.peak - a.peak) || (a.p.deaths - b.p.deaths);
       });
       for (let k = 0; k < entries.length; k++) {
         if (k > 0) {
           const prev = entries[k - 1], cur = entries[k];
-          const sameSurv = !prev.p.eliminated && !cur.p.eliminated && prev.p.hearts === cur.p.hearts && prev.len === cur.len;
-          const sameElim = prev.p.eliminated && cur.p.eliminated && prev.p.elimEvent === cur.p.elimEvent && prev.len === cur.len;
+          const sameSurv = !prev.p.eliminated && !cur.p.eliminated && prev.len === cur.len;
+          const sameElim = prev.p.eliminated && cur.p.eliminated && prev.p.elimEvent === cur.p.elimEvent && prev.peak === cur.peak;
           cur.place = (sameSurv || sameElim) ? prev.place : (k + 1);
         }
         entries[k].p.rank = entries[k].place;
@@ -1124,8 +1089,8 @@
       if (winners.length === 1) {
         const w = winners[0];
         resultText = !w.p.eliminated
-          ? (w.name + ' wins · ' + w.p.hearts + (w.p.hearts === 1 ? ' heart' : ' hearts') + ' · ' + formatClockMs(matchTime))
-          : (w.name + ' wins · len ' + w.len + ' · ' + formatClockMs(matchTime));
+          ? (w.name + ' wins · len ' + w.len + ' · ' + formatClockMs(matchTime))
+          : (w.name + ' wins · peak ' + w.peak + ' · ' + formatClockMs(matchTime));
         winnerColor = COLORS[w.i % COLORS.length];
       } else {
         resultText = 'Draw · ' + formatClockMs(matchTime);
@@ -1221,7 +1186,7 @@
         accumulator -= dt;
         matchTime += dt;
         if (!isSurvival()) timeLeft = Math.max(0, timeLeft - dt);
-        else if (suddenDeathStart < 0 && ((shrinkEnabled && !canShrinkMore()) || (!shrinkEnabled && matchTime >= SD_NO_SHRINK_MS))) {
+        else if (suddenDeathStart < 0 && !canShrinkMore()) {
           suddenDeathStart = matchTime;
           if (decayPhase === 'off') { decayPhase = 'active'; decayLeft = 4000; }
           if (foods.length > 1) foods.length = 1;
@@ -1281,6 +1246,7 @@
     }
     if (state !== 'paused') {
       if (decayPulseMs > 0) decayPulseMs = Math.max(0, decayPulseMs - elapsed);
+      if (shrinkFlashMs > 0) shrinkFlashMs = Math.max(0, shrinkFlashMs - elapsed);
       for (const p of players) {
         if (p.ghost) { p.ghost.age += elapsed; if (p.ghost.age > 600) p.ghost = null; }
         if (p.crashPop) { p.crashPop.age += elapsed; if (p.crashPop.age > 850) p.crashPop = null; }
@@ -1303,7 +1269,7 @@
     const hideSpeed = !allAI();
     const speedTxt = aiSpeeds[multiSpeedIdx] + '×';
     const surv = isSurvival();
-    const setupSig = `${locked}|${hideReset}|${hidePause}|${isPaused}|${hideSpeed}|${speedTxt}|${multiMode}|${humanCount}|${aiTiers.length}|${obstacleCount}|${matchMinutes}|${startHearts}|${decayTier}|${shrinkEnabled}`;
+    const setupSig = `${locked}|${hideReset}|${hidePause}|${isPaused}|${hideSpeed}|${speedTxt}|${multiMode}|${humanCount}|${aiTiers.length}|${obstacleCount}|${matchMinutes}|${decayTier}`;
     if (setupSig !== lastSetupSig) {
       lastSetupSig = setupSig;
       resetBtn2.hidden = hideReset;
@@ -1339,17 +1305,8 @@
       timeSlider.disabled = locked;
       if (document.activeElement !== timeNumInput) timeNumInput.value = String(matchMinutes);
       timeNumInput.disabled = locked;
-      heartsCountEl.textContent = String(startHearts);
-      heartsDecBtn.disabled = locked || startHearts <= MIN_HEARTS;
-      heartsIncBtn.disabled = locked || startHearts >= MAX_HEARTS;
       decayBtns.forEach(b => {
         const on = b.dataset.decay === decayTier;
-        b.classList.toggle('active', on);
-        b.setAttribute('aria-pressed', String(on));
-        b.disabled = locked;
-      });
-      shrinkBtns.forEach(b => {
-        const on = (b.dataset.shrink === '1') === shrinkEnabled;
         b.classList.toggle('active', on);
         b.setAttribute('aria-pressed', String(on));
         b.disabled = locked;
@@ -1357,9 +1314,8 @@
       uiCards.forEach(u => {
         if (u.tierBtn) {
           u.tierBtn.disabled = locked;
-          u.tierBtn.dataset.tipMeta = locked ? 'Reset match to change AI tier' : 'Click to cycle Easy / Medium / Hard / Optimal';
+          u.tierBtn.dataset.tipMeta = locked ? 'Reset match to change AI skill tier' : 'Click to cycle Novice / Skilled / Master / Optimal';
         }
-        if (u.hearts) u.hearts.hidden = !surv;
       });
       if (geometry && isActive()) {
         const curH = measureHudHeight();
@@ -1382,7 +1338,7 @@
         const isGrace = decayPhase === 'grace';
         const total = isGrace ? dp.grace : dp.interval;
         const sec = Math.max(0, Math.ceil(decayLeft / 1000));
-        const prefix = isGrace ? 'Grace ' : (inSD ? ('Sudden Death −' + dp.amount + ' · ') : ('Decay −' + dp.amount + ' · '));
+        const prefix = isGrace ? 'Grace ' : (inSD ? ('Final −' + dp.amount + ' · ') : ('Decay −' + dp.amount + ' · '));
         const lbl = prefix + sec + 's';
         if (survivalLabelEl.textContent !== lbl) survivalLabelEl.textContent = lbl;
         const pct = total > 0 ? Math.max(0, Math.min(100, (decayLeft / total) * 100)) : 0;
@@ -1403,8 +1359,8 @@
         sTxt = 'Shrink ' + Math.max(1, Math.ceil(shrinkLeft / 1000)) + 's';
       } else if (inSD) {
         shrinkHidden = false;
-        sTxt = shrinkEnabled ? ('Final ' + liveW + '×' + liveH) : 'Sudden Death';
-      } else if (shrinkEnabled && (shrinkX > 0 || shrinkY > 0)) {
+        sTxt = 'Final ' + liveW + '×' + liveH;
+      } else if (shrinkX > 0 || shrinkY > 0) {
         shrinkHidden = false;
         sTxt = 'Zone ' + liveW + '×' + liveH;
       }
@@ -1422,31 +1378,24 @@
     const pausedOn = state === 'paused';
     if (lastClockPaused !== pausedOn) { clockEl.classList.toggle('paused', pausedOn); lastClockPaused = pausedOn; }
 
-    let maxLen = START_LENGTH, maxHearts = 0;
+    let maxLen = START_LENGTH;
     const isMatchLive = state === 'running' || state === 'over' || (state === 'paused' && pausedPhase === 'running');
     if (isMatchLive) {
       for (const p of players) {
         if (surv && p.eliminated) continue;
         const l = p.alive ? p.body.length : p.nextLength;
         if (l > maxLen) maxLen = l;
-        if (surv && p.hearts > maxHearts) maxHearts = p.hearts;
       }
     }
 
     players.forEach((p, i) => {
       const u = uiCards[i];
       if (!u) return;
-      const curLen = p.alive ? p.body.length : p.nextLength;
-      const len = String(curLen);
+      const curLen = p.eliminated ? 0 : (p.alive ? p.body.length : p.nextLength);
+      const len = p.eliminated ? '—' : String(curLen);
       if (u.lenText !== len) { u.len.textContent = len; u.lenText = len; }
-      if (surv && u.hearts) {
-        const hk = p.hearts + '/' + startHearts;
-        if (u.heartsKey !== hk) {
-          u.hearts.innerHTML = renderHeartsMarkup(p.hearts, startHearts);
-          u.hearts.setAttribute('aria-label', p.hearts + ' of ' + startHearts + ' hearts');
-          u.heartsKey = hk;
-        }
-      }
+      const fragile = surv && isMatchLive && !p.eliminated && curLen <= 3;
+      if (u.fragile !== fragile) { u.len.classList.toggle('is-fragile', fragile); u.fragile = fragile; }
       let st = '', cls = 'm-status';
       const frozenRun = state === 'running' || (state === 'paused' && pausedPhase === 'running');
       if (p.eliminated) {
@@ -1454,11 +1403,7 @@
         cls = 'm-status is-out';
       } else if (!p.alive) {
         const sec = Math.max(1, Math.ceil(p.respawnIn / 1000));
-        if (surv) {
-          st = (p.lastReason === 'starve' ? 'Starved · ' : '−1 ♥ · ') + sec + 's';
-        } else {
-          st = p.lastLoss > 0 ? ('−' + p.lastLoss + ' · Respawn ' + sec + 's') : ('Respawn ' + sec + 's');
-        }
+        st = p.lastLoss > 0 ? ('−' + p.lastLoss + ' · Respawn ' + sec + 's') : ('Respawn ' + sec + 's');
         cls = 'm-status is-dead';
       } else if (p.invuln > 0 && frozenRun) {
         st = 'Shield ' + (p.invuln / 1000).toFixed(1) + 's';
@@ -1474,9 +1419,7 @@
       if (u.out !== out) { u.card.classList.toggle('out', out); u.out = out; }
       const dim = !p.alive && !p.eliminated;
       if (u.dim !== dim) { u.card.classList.toggle('dim', dim); u.dim = dim; }
-      const leading = surv
-        ? (isMatchLive && !p.eliminated && maxHearts > 0 && p.hearts === maxHearts && curLen === maxLen)
-        : (isMatchLive && maxLen > START_LENGTH && curLen === maxLen);
+      const leading = isMatchLive && !p.eliminated && maxLen > START_LENGTH && curLen === maxLen;
       if (u.leading !== leading) { u.card.classList.toggle('leading', leading); u.leading = leading; }
     });
   }
@@ -1607,6 +1550,146 @@
     ctx.fillText(str,x,y);
   }
 
+  let hatchPattern = null;
+  function getHatchPattern() {
+    if (hatchPattern) return hatchPattern;
+    const pat = document.createElement('canvas');
+    pat.width = 12; pat.height = 12;
+    const pctx = pat.getContext('2d');
+    pctx.strokeStyle = 'rgba(217,119,87,0.34)';
+    pctx.lineWidth = 1.25;
+    pctx.beginPath();
+    pctx.moveTo(-2, 10); pctx.lineTo(10, -2);
+    pctx.moveTo(2, 14); pctx.lineTo(14, 2);
+    pctx.stroke();
+    hatchPattern = ctx.createPattern(pat, 'repeat');
+    return hatchPattern;
+  }
+
+  function drawShrinkVisuals(g, cell, dim) {
+    const bx = shrinkX * cell, by = shrinkY * cell;
+    const liveX = g.x + bx, liveY = g.y + by;
+    const liveW = g.width - 2 * bx, liveH = g.height - 2 * by;
+
+    // 1) Closed dead zone: dark vignette shroud + terracotta hazard hatching + glowing live perimeter & corner brackets
+    if (shrinkX > 0 || shrinkY > 0) {
+      const fillClosed = style => {
+        ctx.fillStyle = style;
+        if (by > 0) {
+          ctx.fillRect(g.x, g.y, g.width, by);
+          ctx.fillRect(g.x, g.y + g.height - by, g.width, by);
+        }
+        if (bx > 0) {
+          ctx.fillRect(g.x, g.y + by, bx, g.height - 2 * by);
+          ctx.fillRect(g.x + g.width - bx, g.y + by, bx, g.height - 2 * by);
+        }
+      };
+      ctx.globalAlpha = dim * .68;
+      fillClosed('#050504');
+      ctx.globalAlpha = dim * .13;
+      fillClosed(palette.orange);
+      const pat = getHatchPattern();
+      if (pat) {
+        ctx.globalAlpha = dim * .9;
+        fillClosed(pat);
+      }
+
+      const inSD = isSuddenDeath();
+      const breathe = inSD ? (.58 + .32 * Math.sin((performance.now ? performance.now() : Date.now()) * 0.005)) : 1;
+      // Soft outer glow halo around active arena
+      ctx.globalAlpha = dim * (inSD ? .26 * breathe : .20);
+      ctx.strokeStyle = inSD ? palette.yellow : palette.orange;
+      ctx.lineWidth = Math.max(4, cell * .28);
+      ctx.strokeRect(liveX - .5, liveY - .5, liveW + 1, liveH + 1);
+
+      // Crisp inner perimeter line
+      ctx.globalAlpha = dim * (inSD ? .90 * breathe : .86);
+      ctx.strokeStyle = palette.orange;
+      ctx.lineWidth = Math.max(1.5, cell * .10);
+      ctx.strokeRect(liveX - .5, liveY - .5, liveW + 1, liveH + 1);
+
+      // Minimal architectural corner brackets on the live zone
+      const brk = Math.min(Math.max(8, cell * .85), liveW * .25, liveH * .25);
+      ctx.globalAlpha = dim * (inSD ? .95 : .78);
+      ctx.strokeStyle = inSD ? palette.yellow : palette.orange;
+      ctx.lineWidth = Math.max(1.8, cell * .12);
+      ctx.beginPath();
+      // Top-left
+      ctx.moveTo(liveX, liveY + brk); ctx.lineTo(liveX, liveY); ctx.lineTo(liveX + brk, liveY);
+      // Top-right
+      ctx.moveTo(liveX + liveW - brk, liveY); ctx.lineTo(liveX + liveW, liveY); ctx.lineTo(liveX + liveW, liveY + brk);
+      // Bottom-left
+      ctx.moveTo(liveX, liveY + liveH - brk); ctx.lineTo(liveX, liveY + liveH); ctx.lineTo(liveX + brk, liveY + liveH);
+      // Bottom-right
+      ctx.moveTo(liveX + liveW - brk, liveY + liveH); ctx.lineTo(liveX + liveW, liveY + liveH); ctx.lineTo(liveX + liveW, liveY + liveH - brk);
+      ctx.stroke();
+
+      // Impact lock-in flash right after a wall contraction
+      if (shrinkFlashMs > 0) {
+        const fProg = shrinkFlashMs / 420;
+        const expand = (1 - fProg) * cell * .55;
+        ctx.globalAlpha = dim * fProg * .75;
+        ctx.strokeStyle = palette.yellow;
+        ctx.lineWidth = Math.max(2, cell * .16 * fProg);
+        ctx.strokeRect(liveX - expand, liveY - expand, liveW + 2 * expand, liveH + 2 * expand);
+      }
+    }
+
+    // 2) 3-second incoming collapse warning: pulsing danger band + crisp next-boundary line + inward chevrons
+    if (isShrinkWarning() && (state === 'running' || (state === 'paused' && pausedPhase === 'running'))) {
+      const d = nextShrinkDelta();
+      const wx = d.dx * cell, wy = d.dy * cell;
+      const prog = 1 - Math.max(0, Math.min(1, shrinkLeft / SHRINK_WARN_MS));
+      const pulse = 0.5 + 0.5 * Math.sin(prog * Math.PI * 6);
+      ctx.globalAlpha = dim * (.13 + .15 * prog + .09 * pulse);
+      ctx.fillStyle = palette.orange;
+      if (wy > 0) {
+        ctx.fillRect(liveX, liveY, liveW, wy);
+        ctx.fillRect(liveX, liveY + liveH - wy, liveW, wy);
+      }
+      if (wx > 0) {
+        ctx.fillRect(liveX, liveY + wy, wx, liveH - 2 * wy);
+        ctx.fillRect(liveX + liveW - wx, liveY + wy, wx, liveH - 2 * wy);
+      }
+
+      // Next inner safe boundary dashed line
+      ctx.save();
+      ctx.globalAlpha = dim * (.55 + .35 * prog);
+      ctx.strokeStyle = prog > .66 ? palette.yellow : palette.orange;
+      ctx.lineWidth = Math.max(1.25, cell * .08);
+      ctx.setLineDash([5, 4]);
+      ctx.strokeRect(liveX + wx - .5, liveY + wy - .5, liveW - 2 * wx + 1, liveH - 2 * wy + 1);
+      ctx.restore();
+
+      // Subtle inward-pointing chevron arrows showing direction of wall collapse
+      const chev = Math.max(3.5, cell * .26);
+      const drift = (1 - pulse) * Math.max(1.5, cell * .12);
+      ctx.globalAlpha = dim * (.45 + .45 * prog);
+      ctx.strokeStyle = prog > .66 ? palette.yellow : palette.orange;
+      ctx.lineWidth = Math.max(1.3, cell * .09);
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      const midX = liveX + liveW / 2, midY = liveY + liveH / 2;
+      if (wy > 0) {
+        // Top inward chevron
+        const ty = liveY + wy * .5 + drift;
+        ctx.moveTo(midX - chev, ty - chev * .55); ctx.lineTo(midX, ty + chev * .45); ctx.lineTo(midX + chev, ty - chev * .55);
+        // Bottom inward chevron
+        const by2 = liveY + liveH - wy * .5 - drift;
+        ctx.moveTo(midX - chev, by2 + chev * .55); ctx.lineTo(midX, by2 - chev * .45); ctx.lineTo(midX + chev, by2 + chev * .55);
+      }
+      if (wx > 0) {
+        // Left inward chevron
+        const lx = liveX + wx * .5 + drift;
+        ctx.moveTo(lx - chev * .55, midY - chev); ctx.lineTo(lx + chev * .45, midY); ctx.lineTo(lx - chev * .55, midY + chev);
+        // Right inward chevron
+        const rx = liveX + liveW - wx * .5 - drift;
+        ctx.moveTo(rx + chev * .55, midY - chev); ctx.lineTo(rx - chev * .45, midY); ctx.lineTo(rx + chev * .55, midY + chev);
+      }
+      ctx.stroke();
+    }
+  }
+
   function draw() {
     if (!geometry || !players.length) return;
     const g = geometry, cell = g.cell;
@@ -1622,48 +1705,7 @@
     }
 
     const dim = state === 'paused' ? .43 : (state === 'over' ? .58 : 1);
-    // Draw closed Survival border rings and calm 3-second orange warning for the next closing strip
-    if (shrinkX > 0 || shrinkY > 0) {
-      const bx = shrinkX * cell, by = shrinkY * cell;
-      ctx.globalAlpha = dim * .18;
-      ctx.fillStyle = palette.orange;
-      if (by > 0) {
-        ctx.fillRect(g.x, g.y, g.width, by);
-        ctx.fillRect(g.x, g.y + g.height - by, g.width, by);
-      }
-      if (bx > 0) {
-        ctx.fillRect(g.x, g.y + by, bx, g.height - 2 * by);
-        ctx.fillRect(g.x + g.width - bx, g.y + by, bx, g.height - 2 * by);
-      }
-      ctx.globalAlpha = dim * .58;
-      ctx.strokeStyle = palette.orange;
-      ctx.lineWidth = Math.max(1.2, cell * .08);
-      ctx.strokeRect(g.x + bx - .5, g.y + by - .5, g.width - 2 * bx + 1, g.height - 2 * by + 1);
-    }
-    if (isShrinkWarning() && (state === 'running' || (state === 'paused' && pausedPhase === 'running'))) {
-      const bx = shrinkX * cell, by = shrinkY * cell;
-      const d = nextShrinkDelta();
-      const wx = d.dx * cell, wy = d.dy * cell;
-      const innerW = g.width - 2 * bx, innerH = g.height - 2 * by;
-      const prog = 1 - Math.max(0, Math.min(1, shrinkLeft / SHRINK_WARN_MS));
-      ctx.globalAlpha = dim * (.08 + .10 * prog);
-      ctx.fillStyle = palette.orange;
-      if (wy > 0) {
-        ctx.fillRect(g.x + bx, g.y + by, innerW, wy);
-        ctx.fillRect(g.x + bx, g.y + by + innerH - wy, innerW, wy);
-      }
-      if (wx > 0) {
-        ctx.fillRect(g.x + bx, g.y + by + wy, wx, innerH - 2 * wy);
-        ctx.fillRect(g.x + bx + innerW - wx, g.y + by + wy, wx, innerH - 2 * wy);
-      }
-      ctx.save();
-      ctx.globalAlpha = dim * .55;
-      ctx.strokeStyle = palette.orange;
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 4]);
-      ctx.strokeRect(g.x + bx + wx - .5, g.y + by + wy - .5, innerW - 2 * wx + 1, innerH - 2 * wy + 1);
-      ctx.restore();
-    }
+    drawShrinkVisuals(g, cell, dim);
     window.SnakeShared.drawObstaclesBatched(ctx, g, obstacles, matchTime, dim, palette.white);
     if (foods.length) {
       const fs = cell * .62, fo = (cell - fs) / 2, fr = Math.max(1.5, cell * .11);
@@ -1735,7 +1777,7 @@
       drawPlaque(Math.max(360, cell * 30), Math.max(106, cell * 7.4));
       text('Press Space or tap to start',cx,cy-cell*1.6,Math.min(30,cell*1.75),palette.white,.94);
       const modeTag = isSurvival()
-        ? ('Survival · ' + startHearts + '♥ · Decay ' + (decayTier === 'off' ? 'Off' : decayTier[0].toUpperCase() + decayTier.slice(1)) + (shrinkEnabled ? ' · Shrink' : ''))
+        ? ('Survival · Decay ' + (decayTier === 'off' ? 'Off' : decayTier[0].toUpperCase() + decayTier.slice(1)))
         : (matchMinutes + 'm Timed');
       const summary = roster.length <= 4
         ? roster.map((r,i) => playerFullName(i) + (isHumanRole(r) ? ' (' + roleLabel(r) + ')' : '')).join('  ·  ')
@@ -1943,9 +1985,7 @@
       mode: multiMode,
       roster: roster.slice(),
       obstacles: obstacleCount,
-      hearts: startHearts,
-      decay: decayTier,
-      shrink: shrinkEnabled
+      decay: decayTier
     })
   };
 
