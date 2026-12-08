@@ -501,7 +501,7 @@ try {
       <button id="ai-inc" type="button" aria-label="Increase AI count">+</button>
     </div>
     <span class="hud-sep" aria-hidden="true"></span>
-    <div class="setup-group" role="group" aria-label="Obstacles" data-tip-title="Dynamic Obstacles (0–40)" data-tip="Rotating 1–3 cell obstacle groups. New groups spawn ≥ 10 steps from every alive head; shielded snakes pass through them.">
+    <div class="setup-group" role="group" aria-label="Obstacles" data-tip-title="Dynamic Obstacles (0–40)" data-tip="Rotating 1–3 cell obstacle groups. Starts at your set count and stays within ±2 (±1 for 2–4, exact for 1; scales proportionally as Survival borders shrink). New groups keep clear of alive heads; shielded snakes pass through them.">
       <span class="setup-label">Obstacles</span>
       <input id="multi-obs" class="setup-slider" type="range" min="0" max="40" step="1" value="0" aria-label="Obstacle groups">
       <output id="multi-obs-val" class="setup-count">0</output>
@@ -562,7 +562,7 @@ try {
       <div class="rules-row"><b>Survival Mode</b><span>Count-up clock with <em>1–10 Hearts</em> (default 3). Last snake with hearts remaining wins (same-tick final ties break by length). Speed ramps 10 → 14 cells/s over the first 3 minutes.</span></div>
       <div class="rules-row"><b>Global Decay</b><span>In Survival, a single shared timer bar in the top bar drains length from every alive, non-shielded snake at once after a <em>15s opening grace period</em>: <em>Easy</em> (−2 / 14s), <em>Normal</em> (−2 / 9s), <em>Hard</em> (−1 / 4s), or <em>Off</em>. Starving at Length 2 costs 1 heart — eating builds your survival reserve.</span></div>
       <div class="rules-row"><b>Shrinking Border</b><span>Optional in Survival (<em>On / Off</em>). After a <em>30s</em> opening grace period, the outer walls close inward by 1 ring every <em>15s</em> (with a 3-second orange edge warning) down to a 10×10 center arena.</span></div>
-      <div class="rules-row"><b>Food &amp; Obstacles</b><span>All start at Length 2; each yellow food adds <em>+2</em> (up to 4 foods in 2-snake matches, scaling to 14). Optional <em>0–40</em> rotating obstacle groups spawn at least 10 steps from every alive head.</span></div>
+      <div class="rules-row"><b>Food &amp; Obstacles</b><span>All start at Length 2; each yellow food adds <em>+2</em> (up to 4 foods in 2-snake matches, scaling to 14). Optional <em>0–40</em> rotating 1–3 cell obstacle groups start at your chosen count and stay within <em>±2</em> (±1 below 5; scaling proportionally as Survival borders shrink), keeping clear of alive heads.</span></div>
     </div>
   </section>
   <section class="rules-sec">
@@ -1991,7 +1991,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
 
   let players = [], foods = [], obstacles = [], state = 'ready', timeLeft = matchDurationMs(), countdownLeft = COUNTDOWN_MS;
   let lastCountSecond = 0, accumulator = 0, lastFrame = 0, resultText = '', winnerColor = palette.white, geometry;
-  let nextFoodIn = 0, matchTime = 0, nextObstacle = 1000, obstaclesEstablished = false, obstaclesChangedDuringGrowth = false;
+  let nextFoodIn = 0, matchTime = 0, nextObstacle = Infinity;
   let decayPhase = 'off', decayLeft = 0, decayPulseMs = 0, shrinkInset = 0, shrinkLeft = 0, nextOutRank = 0;
   let uiCards = [];
 
@@ -2267,6 +2267,11 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     obstacleCount = Math.max(0, Math.min(MAX_OBS, Number(obsSlider.value) || 0));
     obsValEl.textContent = String(obstacleCount);
     saveConfig();
+    if (state === 'over') reset();
+    else {
+      syncReadyObstacles();
+      nextObstacle = obstacleCount ? obstacleRotateDelay(obstacleCount) : Infinity;
+    }
   });
   obsSlider.addEventListener('change', () => { obsSlider.blur(); });
   obsSlider.addEventListener('pointerup', () => { obsSlider.blur(); });
@@ -2375,7 +2380,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     }
     foods = [];
     obstacles = [];
-    matchTime = 0; nextObstacle = 1000; obstaclesEstablished = false; obstaclesChangedDuringGrowth = false;
+    matchTime = 0;
     shrinkInset = 0;
     shrinkLeft = (isSurvival() && shrinkEnabled && maxShrinkInset() > 0) ? SHRINK_START_MS : 0;
     const dp = isSurvival() ? DECAY_PRESETS[decayTier] : null;
@@ -2384,6 +2389,8 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     nextOutRank = N;
     const initFoods = Math.min(N, maxFoodsFor(N));
     for (let k = 0; k < initFoods; k++) spawnFood();
+    syncReadyObstacles();
+    nextObstacle = obstacleCount ? obstacleRotateDelay(obstacleCount) : Infinity;
     nextFoodIn = rollFoodDelay();
     timeLeft = matchDurationMs(); countdownLeft = COUNTDOWN_MS; accumulator = 0;
     resultText = ''; winnerColor = palette.white;
@@ -2396,25 +2403,84 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     resize();
   }
 
+  function effectiveObstacleTarget() {
+    if (!obstacleCount) return 0;
+    if (shrinkInset <= 0) return obstacleCount;
+    const b = liveBounds();
+    const liveArea = Math.max(1, (b.maxX - b.minX + 1) * (b.maxY - b.minY + 1));
+    const fullArea = Math.max(1, cols * rows);
+    return Math.max(1, Math.round(obstacleCount * liveArea / fullArea));
+  }
+  function obstacleBand(target) {
+    if (target <= 0) return { target: 0, min: 0, max: 0 };
+    const margin = target <= 1 ? 0 : (target <= 4 ? 1 : 2);
+    return { target, min: Math.max(1, target - margin), max: target + margin };
+  }
+  function activeObstacles() {
+    return obstacles.filter(o => o.expires === Infinity);
+  }
+  function obstacleRotateDelay(target) {
+    return randomBetween(.8, 1.2) * OBSTACLE_MEAN_LIFE / (2 * Math.max(1, target));
+  }
   function occupiedForObstacles() {
     const taken = new Set();
     for (const p of players) {
-      if (p.alive) p.body.forEach(c => taken.add(cellKey(c.x, c.y)));
-      else if (p.plan) p.plan.body.forEach(c => taken.add(cellKey(c.x, c.y)));
+      if (p.alive) {
+        p.body.forEach(c => taken.add(cellKey(c.x, c.y)));
+        const h = p.body[0];
+        if (h && p.dir) {
+          for (let d = 1; d <= 4; d++) taken.add(cellKey(h.x + p.dir[0] * d, h.y + p.dir[1] * d));
+        }
+      } else if (p.plan) {
+        p.plan.body.forEach(c => taken.add(cellKey(c.x, c.y)));
+      }
     }
     foods.forEach(f => taken.add(cellKey(f.x, f.y)));
     obstacles.forEach(o => o.cells.forEach(c => taken.add(cellKey(c.x, c.y))));
     return taken;
   }
-  function clearOfAllHeads(x, y) {
+  function obstacleNeighbors() {
+    const adj = new Set();
+    for (const o of obstacles) {
+      for (const c of o.cells) {
+        adj.add(cellKey(c.x + 1, c.y));
+        adj.add(cellKey(c.x - 1, c.y));
+        adj.add(cellKey(c.x, c.y + 1));
+        adj.add(cellKey(c.x, c.y - 1));
+      }
+    }
+    return adj;
+  }
+  function clearOfAllHeads(x, y, minDist = OBSTACLE_CLEARANCE) {
     for (const p of players) {
       if (!p.alive || !p.body.length) continue;
-      if (Math.abs(x - p.body[0].x) + Math.abs(y - p.body[0].y) < OBSTACLE_CLEARANCE) return false;
+      if (Math.abs(x - p.body[0].x) + Math.abs(y - p.body[0].y) < minDist) return false;
     }
     return true;
   }
+  function scanObstacleShape(shape, b, occupied, avoidAdj, minDist) {
+    let pick = null, count = 0;
+    for (let y = b.minY; y <= b.maxY; y++) {
+      for (let x = b.minX; x <= b.maxX; x++) {
+        let ok = true;
+        for (let k = 0; k < shape.length; k++) {
+          const cx = x + shape[k][0], cy = y + shape[k][1];
+          const key = cellKey(cx, cy);
+          if (!inLiveBounds(cx, cy) || occupied.has(key) || (avoidAdj && avoidAdj.has(key)) || !clearOfAllHeads(cx, cy, minDist)) {
+            ok = false; break;
+          }
+        }
+        if (ok) {
+          count++;
+          if (Math.random() * count < 1) pick = shape.map(o => ({ x: x + o[0], y: y + o[1] }));
+        }
+      }
+    }
+    return pick;
+  }
   function chooseObstacleCells() {
     const occupied = occupiedForObstacles();
+    const adj = obstacleNeighbors();
     const options = obstacleShapes[Math.floor(Math.random() * obstacleShapes.length)];
     const shape = options[Math.floor(Math.random() * options.length)];
     const b = liveBounds();
@@ -2422,47 +2488,78 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     for (let attempt = 0; attempt < 32; attempt++) {
       const x = b.minX + Math.floor(Math.random() * spanX), y = b.minY + Math.floor(Math.random() * spanY);
       const cells = shape.map(o => ({ x: x + o[0], y: y + o[1] }));
-      if (cells.some(c => !inLiveBounds(c.x, c.y) || occupied.has(cellKey(c.x, c.y)) || !clearOfAllHeads(c.x, c.y))) continue;
+      if (cells.some(c => !inLiveBounds(c.x, c.y) || occupied.has(cellKey(c.x, c.y)) || adj.has(cellKey(c.x, c.y)) || !clearOfAllHeads(c.x, c.y, OBSTACLE_CLEARANCE))) continue;
       return cells;
+    }
+    const single = [[0, 0]];
+    for (const minDist of [OBSTACLE_CLEARANCE, 7, 5]) {
+      for (const avoidAdj of [adj, null]) {
+        const hit = scanObstacleShape(shape, b, occupied, avoidAdj, minDist);
+        if (hit) return hit;
+        if (shape.length > 1) {
+          const hit1 = scanObstacleShape(single, b, occupied, avoidAdj, minDist);
+          if (hit1) return hit1;
+        }
+      }
     }
     return null;
   }
-  function addObstacleGroup() {
+  function addObstacleGroup(initial = false) {
     const cells = chooseObstacleCells();
-    if (cells) obstacles.push({ cells, born: matchTime, expires: Infinity });
+    if (!cells) return false;
+    const born = initial ? (-200 - Math.random() * OBSTACLE_MIN_LIFE) : matchTime;
+    obstacles.push({ cells, born, expires: Infinity });
+    return true;
   }
   function removeObstacleGroup(groups) {
     const o = groups[Math.floor(Math.random() * groups.length)];
     o.expires = matchTime + 350;
   }
-  function advanceObstacles() {
-    if (!obstacleCount) return;
-    const expired = obstacles.findIndex(o => o.expires <= matchTime);
-    if (expired >= 0) obstacles.splice(expired, 1);
-    if (matchTime < nextObstacle) return;
-    const obsMin = Math.max(1, obstacleCount - 3);
-    const obsMax = obstacleCount;
-    const removable = obstacles.filter(o => o.expires === Infinity && matchTime - o.born >= OBSTACLE_MIN_LIFE);
-    if (!obstaclesEstablished || obstacles.length < obsMin) {
-      nextObstacle = matchTime + randomBetween(.8, 1.2) * 30000 / Math.max(1, obstacleCount);
-      const removeDuringGrowth = !obstaclesEstablished && removable.length && obstacles.length > 1 &&
-        (!obstaclesChangedDuringGrowth || Math.random() < .15);
-      if (removeDuringGrowth) {
-        removeObstacleGroup(removable);
-        obstaclesChangedDuringGrowth = true;
-      } else if (obstacles.length < obstacleCount) {
-        addObstacleGroup();
-      }
-      if (obstacles.length >= obstacleCount) {
-        obstaclesEstablished = true;
-        nextObstacle = matchTime + randomBetween(.8, 1.2) * OBSTACLE_MEAN_LIFE / (2 * Math.max(1, obstacles.length));
-      }
+  function syncReadyObstacles() {
+    obstacles = obstacles.filter(o => o.expires === Infinity);
+    if (obstacles.length > obstacleCount) {
+      obstacles.length = obstacleCount;
       return;
     }
-    nextObstacle = matchTime + randomBetween(.8, 1.2) * OBSTACLE_MEAN_LIFE / (2 * Math.max(1, obstacles.length));
-    const add = obstacles.length < obsMax && (obstacles.length <= obsMin || !removable.length || Math.random() < .5);
-    if (add) addObstacleGroup();
-    else if (obstacles.length > obsMin && removable.length) removeObstacleGroup(removable);
+    while (obstacles.length < obstacleCount) {
+      if (!addObstacleGroup(true)) break;
+    }
+  }
+  function advanceObstacles() {
+    if (obstacles.length) obstacles = obstacles.filter(o => o.expires > matchTime);
+    if (!obstacleCount) return;
+    if (matchTime < nextObstacle) return;
+    const { target, min: obsMin, max: obsMax } = obstacleBand(effectiveObstacleTarget());
+    const active = activeObstacles();
+    const removable = active.filter(o => matchTime - o.born >= OBSTACLE_MIN_LIFE);
+    if (active.length < obsMin) {
+      addObstacleGroup(false);
+      nextObstacle = matchTime + randomBetween(350, 650);
+      return;
+    }
+    if (active.length > obsMax) {
+      if (removable.length) removeObstacleGroup(removable);
+      else if (active.length) {
+        let oldest = active[0];
+        for (const o of active) if (o.born < oldest.born) oldest = o;
+        oldest.expires = matchTime + 350;
+      }
+      nextObstacle = matchTime + randomBetween(350, 650);
+      return;
+    }
+    nextObstacle = matchTime + obstacleRotateDelay(target);
+    if (obsMin === obsMax) {
+      if (removable.length && addObstacleGroup(false)) removeObstacleGroup(removable);
+      return;
+    }
+    let addProb = 0.5;
+    if (active.length <= obsMin) addProb = 1;
+    else if (active.length >= obsMax) addProb = 0;
+    else if (active.length < target) addProb = 0.65;
+    else if (active.length > target) addProb = 0.35;
+    const add = active.length < obsMax && (addProb >= 1 || !removable.length || Math.random() < addProb);
+    if (add) addObstacleGroup(false);
+    else if (active.length > obsMin && removable.length) removeObstacleGroup(removable);
   }
 
   function startOrRestart() {
@@ -2643,6 +2740,13 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     shrinkLeft = shrinkInset < maxShrinkInset() ? SHRINK_INTERVAL_MS : 0;
     foods = foods.filter(f => inLiveBounds(f.x, f.y));
     obstacles = obstacles.filter(o => o.cells.every(c => inLiveBounds(c.x, c.y)));
+    if (obstacleCount > 0) {
+      const band = obstacleBand(effectiveObstacleTarget());
+      const activeLen = activeObstacles().length;
+      if (activeLen < band.min || activeLen > band.max) {
+        nextObstacle = Math.min(nextObstacle, matchTime + 400);
+      }
+    }
     let anyDeath = false;
     const corpseDrops = [];
     for (const p of players) {
