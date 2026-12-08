@@ -165,6 +165,7 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2 { displa
 .setup-group button.active { color:var(--white); border-bottom:1px solid var(--white); cursor:default; }
 .setup-group button:disabled:not(.active) { opacity:.4; cursor:default; }
 .setup-count { min-width:1.4em; text-align:center; color:var(--white); font-variant-numeric:tabular-nums; }
+.setup-count.setup-time { min-width:2.6em; }
 .setup-slider { width:78px; height:16px; margin:0; appearance:none; background:transparent; cursor:pointer; vertical-align:middle; }
 .setup-slider::-webkit-slider-runnable-track { height:2px; background:#62625c; }
 .setup-slider::-moz-range-track { height:2px; background:#62625c; }
@@ -207,7 +208,7 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2 { displa
 #multi-players[data-density="compact"] .m-tier:disabled { padding:0; }
 #multi-players[data-density="compact"] .m-status { font-size:10px; height:12px; line-height:12px; }
 #multi-players[data-density="compact"] .m-len { font-size:clamp(18px,2.2vh,22px); }
-@media (max-width:820px) {
+@media (max-width:960px) {
   .multi-bar { gap:8px 12px; }
   #multi-setup { order:3; width:100%; justify-content:space-between; gap:8px 12px; }
 }
@@ -396,6 +397,13 @@ try {
         <input id="multi-obs" class="setup-slider" type="range" min="0" max="40" step="1" value="0" aria-label="Obstacle groups">
         <output id="multi-obs-val" class="setup-count">0</output>
       </div>
+      <span class="hud-sep" aria-hidden="true"></span>
+      <div class="setup-group" role="group" aria-label="Match duration">
+        <span class="setup-label">Time</span>
+        <button id="time-dec" type="button" aria-label="Decrease match duration">−</button>
+        <output id="multi-time-val" class="setup-count setup-time">3m</output>
+        <button id="time-inc" type="button" aria-label="Increase match duration">+</button>
+      </div>
     </div>
     <div id="actions" class="hud-actions">
       <button id="speed-multi" class="hud-pill" type="button" hidden="" title="AI spectator speed">1×</button>
@@ -424,7 +432,7 @@ try {
 <dialog id="help2" aria-labelledby="help-title2">
   <div class="settings-heading"><h1 id="help-title2">Multiplayer Rules</h1><button id="help-close2" type="button" aria-label="Close rules">×</button></div>
   <div class="rules-facts">
-    <div class="rules-fact"><span>Match</span><strong>3 min · No pause</strong></div>
+    <div class="rules-fact"><span>Match</span><strong>3–180 min · No pause</strong></div>
     <div class="rules-fact"><span>Speed ramp</span><strong>10 → 14 cells/s</strong></div>
     <div class="rules-fact"><span>Crash loss</span><strong>20% (min 2)</strong></div>
     <div class="rules-fact"><span>Respawn</span><strong>3s wait · 2s shield</strong></div>
@@ -432,9 +440,9 @@ try {
   <section class="rules-sec first">
     <h2>Match &amp; Board</h2>
     <div class="rules-list">
-      <div class="rules-row"><b>Players</b><span><em>2 to 12 snakes</em> share one board: 0–2 humans plus AI. Set Humans, AI and Obstacles in the top bar, and click any AI card badge to change its tier before starting.</span></div>
-      <div class="rules-row"><b>Winning</b><span>3 minutes after a 3-second countdown, with <em>no pause</em> (menus and tab switches count). Longest snake at 0:00 wins; tied top lengths draw. All-AI matches can speed up (<em>1×–15×</em>).</span></div>
-      <div class="rules-row"><b>Food &amp; Speed</b><span>All start at Length 2; each food adds <em>+2</em>. Speed rises steadily from 10 to 14 cells/s (+1 every 36s). Up to 4 foods spawn in 2-snake matches (scaling up to 14); food never expires on its own, and the last food is replaced immediately.</span></div>
+      <div class="rules-row"><b>Players</b><span><em>2 to 12 snakes</em> share one board: 0–2 humans plus AI. Set Humans, AI, Obstacles and Time in the top bar, and click any AI card badge to change its tier before starting.</span></div>
+      <div class="rules-row"><b>Winning</b><span>Configurable <em>3 to 180 minutes</em> (default 3m) after a 3-second countdown, with <em>no pause</em> (menus and tab switches count). Longest snake at 0:00 wins; tied top lengths draw. All-AI matches can speed up (<em>1×–15×</em>).</span></div>
+      <div class="rules-row"><b>Food &amp; Speed</b><span>All start at Length 2; each food adds <em>+2</em>. Speed rises steadily from 10 to 14 cells/s across the match (+1 every 20% of match time). Up to 4 foods spawn in 2-snake matches (scaling up to 14); food never expires on its own, and the last food is replaced immediately.</span></div>
       <div class="rules-row"><b>Obstacles</b><span>Optional <em>0–40</em> rotating groups (1–3 cells). New groups always spawn at least 10 steps from every alive head, avoiding snakes and food.</span></div>
     </div>
   </section>
@@ -1581,6 +1589,9 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   const aiCountEl = document.getElementById('ai-count');
   const obsSlider = document.getElementById('multi-obs');
   const obsValEl = document.getElementById('multi-obs-val');
+  const timeDecBtn = document.getElementById('time-dec');
+  const timeIncBtn = document.getElementById('time-inc');
+  const timeValEl = document.getElementById('multi-time-val');
   const resetBtn2 = document.getElementById('reset-multi');
   const speedBtn = document.getElementById('speed-multi');
   const multiActSep = document.getElementById('multi-act-sep');
@@ -1599,7 +1610,8 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   const TIER_LABEL = { easy:'Easy', medium:'Medium', hard:'Hard', optimal:'Optimal' };
   const CONFIG_STORAGE = 'snake-multi-config-v1';
   const START_SPEED = 10, MAX_SPEED = 14;
-  const GAME_MS = 180000, COUNTDOWN_MS = 3000, RESPAWN_MS = 3000, INVULN_MS = 2000;
+  const TIME_STEPS = [3, 4, 5, 6, 8, 10, 15, 20, 30, 45, 60, 90, 120, 180];
+  const COUNTDOWN_MS = 3000, RESPAWN_MS = 3000, INVULN_MS = 2000;
   const START_LENGTH = 2, GROWTH = 2, FOOD_DELAY = [2000,5000];
   const crashPenalty = len => Math.min(len - START_LENGTH, Math.max(2, Math.floor(len / 10) * 2));
   const OBSTACLE_CLEARANCE = 10, OBSTACLE_MIN_LIFE = 20000, OBSTACLE_MEAN_LIFE = 60000;
@@ -1625,6 +1637,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   let humanCount = 1;
   let aiTiers = ['optimal'];
   let obstacleCount = 0;
+  let matchMinutes = TIME_STEPS[0];
   try {
     const saved = JSON.parse(localStorage.getItem(CONFIG_STORAGE));
     if (saved && Number.isInteger(saved.humans) && saved.humans >= 0 && saved.humans <= 2 && Array.isArray(saved.aiTiers)) {
@@ -1636,8 +1649,12 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       if (Number.isInteger(saved.obstacles) && saved.obstacles >= 0 && saved.obstacles <= MAX_OBS) {
         obstacleCount = saved.obstacles;
       }
+      if (Number.isInteger(saved.minutes) && TIME_STEPS.includes(saved.minutes)) {
+        matchMinutes = saved.minutes;
+      }
     }
   } catch (_) {}
+  const matchDurationMs = () => matchMinutes * 60000;
 
   let roster = [];
   function syncRoster() {
@@ -1651,7 +1668,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     for (const t of aiTiers) roster.push(t);
   }
   function saveConfig() {
-    try { localStorage.setItem(CONFIG_STORAGE, JSON.stringify({ humans: humanCount, aiTiers, obstacles: obstacleCount })); } catch (_) {}
+    try { localStorage.setItem(CONFIG_STORAGE, JSON.stringify({ humans: humanCount, aiTiers, obstacles: obstacleCount, minutes: matchMinutes })); } catch (_) {}
   }
   syncRoster();
 
@@ -1660,13 +1677,16 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   const allAI = () => roster.every(r => !isHumanRole(r));
   let lastAIDebugs = [], lastBoardVoronoi = null;
 
-  let players = [], foods = [], obstacles = [], state = 'ready', timeLeft = GAME_MS, countdownLeft = COUNTDOWN_MS;
+  let players = [], foods = [], obstacles = [], state = 'ready', timeLeft = matchDurationMs(), countdownLeft = COUNTDOWN_MS;
   let lastCountSecond = 0, accumulator = 0, lastFrame = 0, resultText = '', winnerColor = palette.white, geometry;
   let nextFoodIn = 0, matchTime = 0, nextObstacle = 1000, obstaclesEstablished = false, obstaclesChangedDuringGrowth = false;
   let uiCards = [];
 
-  // Speed ramps steadily from 10 to 14 cells/s across the 3-minute match (like 1P Timed/Hard cap)
-  const currentSpeed = () => Math.min(MAX_SPEED, START_SPEED + Math.floor(((GAME_MS - timeLeft) / GAME_MS) * (MAX_SPEED - START_SPEED + 1)));
+  // Speed ramps steadily from 10 to 14 cells/s across the configured match duration (+1 every 20% of match time)
+  const currentSpeed = () => {
+    const total = matchDurationMs();
+    return Math.min(MAX_SPEED, START_SPEED + Math.floor(((total - timeLeft) / total) * (MAX_SPEED - START_SPEED + 1)));
+  };
   const stepInterval = () => 1000 / currentSpeed();
 
   const preferences = { music:true, sound:true, volume:.35 };
@@ -1864,6 +1884,18 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   });
   obsSlider.addEventListener('change', () => { obsSlider.blur(); });
   obsSlider.addEventListener('pointerup', () => { obsSlider.blur(); });
+  function stepMatchMinutes(delta) {
+    if (!canEditRoster()) return;
+    const idx = TIME_STEPS.indexOf(matchMinutes);
+    const nextIdx = Math.max(0, Math.min(TIME_STEPS.length - 1, (idx < 0 ? 0 : idx) + delta));
+    if (TIME_STEPS[nextIdx] === matchMinutes) return;
+    matchMinutes = TIME_STEPS[nextIdx];
+    saveConfig();
+    if (state === 'over') reset();
+    else { timeLeft = matchDurationMs(); updateHud(); }
+  }
+  timeDecBtn.addEventListener('click', () => { timeDecBtn.blur(); stepMatchMinutes(-1); });
+  timeIncBtn.addEventListener('click', () => { timeIncBtn.blur(); stepMatchMinutes(1); });
   resetBtn2.addEventListener('click', () => {
     resetBtn2.blur();
     if (settings.open) settings.close();
@@ -1925,7 +1957,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     const initFoods = Math.min(N, maxFoodsFor(N));
     for (let k = 0; k < initFoods; k++) spawnFood();
     nextFoodIn = rollFoodDelay();
-    timeLeft = GAME_MS; countdownLeft = COUNTDOWN_MS; accumulator = 0;
+    timeLeft = matchDurationMs(); countdownLeft = COUNTDOWN_MS; accumulator = 0;
     resultText = ''; winnerColor = palette.white;
     lastAIDebugs = []; lastBoardVoronoi = null;
     audio.resetMusic();
@@ -2331,7 +2363,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     const hideReset = state === 'ready';
     const hideSpeed = !allAI();
     const speedTxt = aiSpeeds[multiSpeedIdx] + '×';
-    const setupSig = `${locked}|${hideReset}|${hideSpeed}|${speedTxt}|${humanCount}|${aiTiers.length}|${obstacleCount}`;
+    const setupSig = `${locked}|${hideReset}|${hideSpeed}|${speedTxt}|${humanCount}|${aiTiers.length}|${obstacleCount}|${matchMinutes}`;
     if (setupSig !== lastSetupSig) {
       lastSetupSig = setupSig;
       resetBtn2.hidden = hideReset;
@@ -2339,7 +2371,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       speedBtn.textContent = speedTxt;
       multiActSep.hidden = hideReset && hideSpeed;
       setupEl.classList.toggle('is-locked', locked);
-      setupEl.title = locked ? 'Finish or reset this match to change players or obstacles' : '';
+      setupEl.title = locked ? 'Finish or reset this match to change match settings' : '';
       humanBtns.forEach(b => {
         const on = Number(b.dataset.humans) === humanCount;
         b.classList.toggle('active', on);
@@ -2352,6 +2384,9 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       obsSlider.value = String(obstacleCount);
       obsSlider.disabled = locked;
       obsValEl.textContent = String(obstacleCount);
+      timeValEl.textContent = matchMinutes + 'm';
+      timeDecBtn.disabled = locked || matchMinutes <= TIME_STEPS[0];
+      timeIncBtn.disabled = locked || matchMinutes >= TIME_STEPS[TIME_STEPS.length - 1];
       uiCards.forEach(u => { if (u.tierBtn) u.tierBtn.disabled = locked; });
     }
 

@@ -1,5 +1,6 @@
 # CHANGELOG.md
 
+- 2026-12-07 · Antigravity · Added configurable Multiplayer match duration (`3–180` min via `Time −/+` stepper in `#multi-setup`, persisted in `localStorage`, with proportional `10→14` cells/s speed ramp) and updated `Multiplayer Rules`, `README.md`, and `AGENTS.md`.
 - 2026-12-07 · Antigravity · Expanded and structured `1P Rules` and `Multiplayer Rules` dialogs in `Snake.html` into clear headed sections with a visual 20% crash-penalty scale strip, explicit 2-snake vs 3+ snake corpse-food drop rules, shield/wall/head-on details, and full controls reference.
 - 2026-12-07 · Antigravity · Added corpse-food drops in `3+` snake Multiplayer matches (`1` food per `2` length lost, evenly spaced along the fallen snake's body with a subtle yellow halo frame; disabled in `2`-snake matches) across `Snake.html`, `ai-engine.js` Arena, `README.md`, and `AGENTS.md`.
 - 2026-12-07 · Antigravity · Redesigned mode-specific `?` rules dialogs (`1P Rules` and `Multiplayer Rules`) in `Snake.html` with a top key-facts strip, concise labeled rows, and a 2-column AI tier summary instead of dense paragraphs.
