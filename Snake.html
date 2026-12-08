@@ -61,17 +61,31 @@ body[data-state="over"] #length { text-decoration:underline; text-decoration-thi
 .settings-heading { display:flex; align-items:baseline; justify-content:space-between; }
 #settings-close, #help-close { padding:0 0 0 12px; border:0; background:transparent; color:#bdbbb3;
   font:24px Georgia,"Times New Roman",serif; cursor:pointer; }
-.shortcuts { margin:24px 8px 0; padding-top:16px; border-top:1px solid var(--line); color:#9b9991;
-  font-size:12px; line-height:1.9; }
+.shortcuts { margin:18px 0 0; padding-top:14px; border-top:1px solid var(--line); color:#9b9991;
+  font-size:12px; line-height:1.85; }
 .shortcuts p { margin:0; }
-.shortcuts kbd { display:inline-block; min-width:92px; color:#dedbd2; font:inherit; }
-.rules-copy { font-size:13px; line-height:1.6; color:#bdbbb3; }
-.rules-copy p { margin:0 0 10px; }
-.rules-table { width:100%; margin:18px 0 0; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+.shortcuts kbd { display:inline-block; min-width:98px; color:#dedbd2; font:inherit; }
+.rules-facts { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px;
+  padding:10px 0 14px; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+.rules-fact { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.rules-fact span { font-size:11px; color:#77766f; letter-spacing:.02em; }
+.rules-fact strong { font-size:14px; font-weight:normal; color:var(--white); font-variant-numeric:tabular-nums; }
+.rules-list { margin:14px 0 0; display:flex; flex-direction:column; gap:8px; font-size:13px; line-height:1.5; color:#bdbbb3; }
+.rules-row { display:grid; grid-template-columns:82px 1fr; gap:12px; align-items:baseline; }
+.rules-row b { font-weight:normal; color:var(--white); }
+.rules-tiers { display:grid; grid-template-columns:1fr 1fr; gap:6px 20px; margin:14px 0 0; padding-top:12px;
+  border-top:1px solid var(--line); font-size:12px; line-height:1.5; color:#9b9991; }
+.rules-tiers b { font-weight:normal; color:var(--white); margin-right:6px; }
+.rules-table { width:100%; margin:14px 0 0; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
 .rules-table th { color:#9b9991; font-weight:normal; }
-.rules-table th, .rules-table td { padding:9px 0; text-align:left; border-bottom:1px solid var(--line); }
+.rules-table th, .rules-table td { padding:7px 0; text-align:left; border-bottom:1px solid var(--line); }
 .rules-table th:not(:first-child), .rules-table td:not(:first-child) { text-align:right; }
 .table-unit { font-size:11px; color:#77766f; }
+@media (max-width:599px) {
+  .rules-facts { grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px 14px; }
+  .rules-row { grid-template-columns:1fr; gap:2px; }
+  .rules-tiers { grid-template-columns:1fr; }
+}
 @media (max-width:760px) {
   #hud { flex-wrap:wrap; gap:12px 20px; }
   #metrics { width:100%; gap:24px; justify-content:space-between; }
@@ -204,11 +218,11 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2 { displa
   font:24px Georgia,"Times New Roman",serif; cursor:pointer; }
 #volume-track2 { height:2px; background:#3b3b37; margin:14px 8px 3px; }
 #volume-fill2 { height:100%; width:35%; background:var(--white); }
-#help2 { width:min(660px,calc(100vw - 40px)); padding:28px 36px; }
-#help2 .shortcuts { margin:20px 0 0; }
+#help2 { width:min(680px,calc(100vw - 40px)); padding:28px 36px; }
+#help h1, #help2 h1 { margin:0 0 16px; }
+#help2 .shortcuts { margin:18px 0 0; }
 @media (min-width:600px) { #help2 .shortcuts { display:grid; grid-template-columns:1fr 1fr; column-gap:24px; row-gap:3px; } }
 @media (max-width:599px) { #help2 { padding:26px; } }
-.rules-copy b { font-weight:normal; color:var(--white); }
 /* AI Lab drawer (non-blocking, dark serif matching dialogs) */
 #ai-lab { position:fixed; top:16px; right:16px; bottom:16px; width:min(340px,calc(100vw - 32px)); z-index:20;
   display:flex; flex-direction:column; border:1px solid #484844; background:rgba(17,17,16,.96);
@@ -308,26 +322,29 @@ try {
   <div id="volume-track" aria-hidden="true"><div id="volume-fill" style="width: 35%;"></div></div>
 </dialog>
 <dialog id="help" aria-labelledby="help-title">
-  <div class="settings-heading"><h1 id="help-title">Rules</h1><button id="help-close" type="button" aria-label="Close rules">×</button></div>
-  <div class="rules-copy">
-    <p>Start at Length 2 with no obstacles. Each food adds 2. Mode locks during a run; R resets without starting. Best is saved per mode (personal runs only; AI runs never overwrite Best).</p>
-    <p>Speed rises in 1 cell/s increments with length. Starting speeds and caps are below. Collisions end the run, except in Timed.</p>
-    <p>Obstacle groups (1–3 cells) build up slowly, with scattered additions and removals. Counts then stay in range. Groups last at least 20 seconds, averaging about 1 minute; some remain for 3 minutes or longer.</p>
-    <p>Every obstacle cell spawns at least <span id="spawn-clearance">10</span> grid steps from the head (horizontal + vertical), avoiding food and your body.</p>
-    <p><b>1P AI.</b> Easy uses an exact Hamiltonian cycle with safe forward shortcuts. Normal, Hard and Timed use time-aware BFS with post-eat tail-reachability verification and articulation-free tail-chasing.</p>
-    <p>Timed: <span id="timed-minutes">5</span> minutes, using Hard's obstacle settings. Collisions keep your length; revive after 5 seconds. The outline appears 3 seconds before revival; a solid head with an arrow shows your direction. No pause: waiting, menus and switching windows all count toward the limit.</p>
+  <div class="settings-heading"><h1 id="help-title">1P Rules</h1><button id="help-close" type="button" aria-label="Close rules">×</button></div>
+  <div class="rules-facts">
+    <div class="rules-fact"><span>Start / Food</span><strong>2 / +2</strong></div>
+    <div class="rules-fact"><span>Timed</span><strong><span id="timed-minutes">5</span> min · 0 loss</strong></div>
+    <div class="rules-fact"><span>Clearance</span><strong>≥ <span id="spawn-clearance">10</span> steps</strong></div>
+    <div class="rules-fact"><span>Best</span><strong>Personal only</strong></div>
   </div>
   <table class="rules-table" aria-label="Difficulty rules">
     <thead><tr><th scope="col">Mode</th><th scope="col">Obstacles<br><span class="table-unit">groups</span></th><th scope="col">Start speed<br><span class="table-unit">cells/s</span></th><th scope="col">Max speed<br><span class="table-unit">cells/s</span></th><th scope="col">Length at<br>max speed</th></tr></thead>
     <tbody id="rules-levels"></tbody>
   </table>
+  <div class="rules-list">
+    <div class="rules-row"><b>Timed</b><span>No pause (menus &amp; tab switches count). Crashes keep length and revive after 5s, with a preview outline 3s early.</span></div>
+    <div class="rules-row"><b>Obstacles</b><span>1–3 cell groups rotate dynamically (≥ 20s, ~1 min avg), never spawning on food, your body, or within 10 steps of your head.</span></div>
+    <div class="rules-row"><b>1P AI</b><span>Toggle AI + speed (1×–15×). Easy uses Hamiltonian shortcuts; obstacle modes use tail-safe BFS. AI runs never overwrite Best.</span></div>
+  </div>
   <div class="shortcuts">
-    <p><kbd>Space / R</kbd>Start, pause (except Timed) / reset</p>
-    <p><kbd>Arrows / WASD</kbd>Move (or swipe on touch screens)</p>
+    <p><kbd>Space / R</kbd>Start, pause (not Timed) / reset</p>
+    <p><kbd>Arrows / WASD</kbd>Steer (or swipe on touch)</p>
     <p><kbd>V / L</kbd>AI overlay / AI Lab</p>
     <p><kbd>F / Tab</kbd>Fullscreen / settings</p>
     <p><kbd>M / − +</kbd>Music / volume</p>
-    <p><kbd>P</kbd>1P or Multiplayer</p>
+    <p><kbd>P / ?</kbd>Switch mode / rules</p>
   </div>
 </dialog>
 <canvas id="game2" aria-label="Multiplayer snake game"></canvas>
@@ -383,25 +400,32 @@ try {
   <div id="volume-track2" aria-hidden="true"><div id="volume-fill2" style="width: 35%;"></div></div>
 </dialog>
 <dialog id="help2" aria-labelledby="help-title2">
-  <div class="settings-heading"><h1 id="help-title2">Rules</h1><button id="help-close2" type="button" aria-label="Close rules">×</button></div>
-  <div class="rules-copy">
-    <p><b>Players &amp; speed.</b> Between 2 and 12 snakes share one board: 0 to 2 human players (WASD and Arrow keys) plus 0 or more AI snakes (at least 2 total). All start at Length 2 and every food adds 2. Speed ramps steadily over the 3-minute match from 10 to 14 cells/s.</p>
-    <p><b>Obstacles.</b> Configurable from 0 (None) up to 40 groups (matching 1P Hard). Obstacle groups (1–3 cells) build up and rotate dynamically, always spawning at least 10 steps from every alive head.</p>
-    <p><b>AI tiers.</b> Four distinct levels: <b>Easy</b> (~200 ms reaction lag to cut-offs, loose target lock and overshoots), <b>Medium</b> (~100 ms cut-off lag, local nearest-food chase + small pocket filter), <b>Hard</b> (0 ms reflex, global BFS + flood-fill + head-on avoidance), and <b>Optimal</b> (multi-snake Voronoi + 2-food chaining + 2-ply clash Minimax + chamber cut-offs + invulnerability rush).</p>
-    <p><b>Winning.</b> A match lasts 3 minutes, after a 3-second countdown. When time is up the longest snake wins; tied top lengths are a draw. There is no pause: menus and switching windows count toward the limit.</p>
-    <p><b>Food.</b> Up to 4 foods in 2-snake matches (scaling up to 14 with more snakes). Food never disappears by itself, and the last one is replaced immediately.</p>
-    <p><b>Crashing.</b> Hitting a wall, obstacle, your own body or another snake costs 20% of your length (2 per 10 length, min 2, never below 2 — e.g. −2 under 20, −4 in the 20s, −6 in the 30s). You revive after 3 seconds as an outline and are protected for 2 seconds. Protected snakes pass through snakes and obstacles, while walls still kill. If two or more heads enter the same cell, all colliding snakes revive without losing length.</p>
-    <p><b>Controller.</b> Xbox controllers steer active Human slots (D-pad or left stick, A/Menu starts, View resets, LB/RB picks Human 1 or Human 2).</p>
+  <div class="settings-heading"><h1 id="help-title2">Multiplayer Rules</h1><button id="help-close2" type="button" aria-label="Close rules">×</button></div>
+  <div class="rules-facts">
+    <div class="rules-fact"><span>Match</span><strong>3 min · 10→14 c/s</strong></div>
+    <div class="rules-fact"><span>Crash</span><strong>−20% (min 2)</strong></div>
+    <div class="rules-fact"><span>Respawn</span><strong>3s · 2s shield</strong></div>
+    <div class="rules-fact"><span>Head-on</span><strong>0 loss · 3s</strong></div>
+  </div>
+  <div class="rules-list">
+    <div class="rules-row"><b>Roster</b><span>2–12 snakes (0–2 humans + AI). Start at 2, each food +2 (up to 4–14 foods). Longest at 0:00 wins; no pause.</span></div>
+    <div class="rules-row"><b>Crashing</b><span>Lose 2 per 10 length, min 2, floor 2 (−2 under 20, −4 in 20s, −6 in 30s). Head-on collisions lose 0.</span></div>
+    <div class="rules-row"><b>Shield</b><span>2s protection after respawn passes through snakes and obstacles; walls still kill.</span></div>
+    <div class="rules-row"><b>Obstacles</b><span>0–40 rotating groups (1–3 cells), spawning ≥ 10 steps from every alive head.</span></div>
+  </div>
+  <div class="rules-tiers" aria-label="AI tiers">
+    <div><b>Easy</b>~200 ms lag, loose lock &amp; overshoots</div>
+    <div><b>Medium</b>~100 ms lag, local food &amp; pocket check</div>
+    <div><b>Hard</b>0 ms BFS, flood-fill &amp; head-on dodge</div>
+    <div><b>Optimal</b>Voronoi, 2-food chain, Minimax &amp; cut-offs</div>
   </div>
   <div class="shortcuts">
-    <p><kbd>Space / R</kbd>Start, play again / reset</p>
-    <p><kbd>WASD / Arrows</kbd>Human 1 / Human 2 (swipe steers Human 1)</p>
+    <p><kbd>Space / R</kbd>Start, replay / reset</p>
+    <p><kbd>WASD / Arrows</kbd>P1 / P2 (both P1 if 1 human; swipe P1)</p>
+    <p><kbd>Controller</kbd>D-pad / stick, A start, LB/RB slot</p>
     <p><kbd>V / L</kbd>AI overlay / AI Lab</p>
-    <p><kbd>Pad</kbd>D-pad / stick, A start, LB RB slot</p>
-    <p><kbd>F / Tab</kbd>Fullscreen / settings</p>
-    <p><kbd>M / − +</kbd>Music / volume</p>
-    <p><kbd>?</kbd>This panel</p>
-    <p><kbd>P</kbd>1P or Multiplayer</p>
+    <p><kbd>F / Tab / M</kbd>Fullscreen / settings / music</p>
+    <p><kbd>P / ?</kbd>Switch mode / rules</p>
   </div>
 </dialog>
 <aside id="ai-lab" aria-label="AI Lab" hidden="">
