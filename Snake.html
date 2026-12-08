@@ -337,6 +337,15 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2 { displa
 .lab-note { font-size:11.5px; color:#8a8880; line-height:1.48; margin:6px 0 0; }
 .lab-bar { height:3px; border-radius:2px; background:var(--line); margin:10px 0; overflow:hidden; }
 .lab-bar-fill { height:100%; width:0%; background:var(--orange); transition:width .1s; }
+/* Floating dark-serif hover tooltip for modes, rules & AI tiers */
+#ui-tip { position:fixed; top:0; left:0; z-index:50; pointer-events:none; max-width:276px;
+  padding:8px 11px; border:1px solid var(--line-hi); border-radius:5px;
+  background:rgba(18,18,17,.97); box-shadow:0 12px 30px rgba(0,0,0,.68);
+  color:#c8c6be; font:12px/1.48 Georgia,"Times New Roman",serif;
+  opacity:0; transform:translateY(3px); transition:opacity .13s ease, transform .13s ease; }
+#ui-tip.show { opacity:1; transform:translateY(0); }
+#ui-tip .tip-title { display:block; margin-bottom:2px; font-size:12.5px; color:var(--white); }
+#ui-tip .tip-meta { display:block; margin-top:4px; font-size:11px; color:var(--orange); }
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation:none!important; transition:none!important; } }
 </style>
 </head>
@@ -370,27 +379,27 @@ try {
       <span id="difficulty-thumb" aria-hidden="true"></span>
     </div>
     <div id="difficulty-labels">
-      <button type="button" data-difficulty="0" aria-pressed="false">Easy</button>
-      <button type="button" data-difficulty="1" class="active" aria-pressed="true">Normal</button>
-      <button type="button" data-difficulty="2" aria-pressed="false">Hard</button>
-      <button type="button" data-difficulty="3" aria-pressed="false">Timed</button>
+      <button type="button" data-difficulty="0" aria-pressed="false" data-tip-title="1P · Easy" data-tip="0 obstacles · 8 → 16 cells/s (max at length 42). Crash ends run; fill the board to win.">Easy</button>
+      <button type="button" data-difficulty="1" class="active" aria-pressed="true" data-tip-title="1P · Normal" data-tip="22 rotating obstacles · 10 → 16 cells/s (max at length 50). Obstacles keep ≥ 10 steps from your head.">Normal</button>
+      <button type="button" data-difficulty="2" aria-pressed="false" data-tip-title="1P · Hard" data-tip="36 rotating obstacles · 12 → 18 cells/s (max at length 66). Dense moving maze; crash ends run.">Hard</button>
+      <button type="button" data-difficulty="3" aria-pressed="false" data-tip-title="1P · Timed" data-tip="5 minutes · 36 obstacles · 12 → 18 cells/s. Crashes keep your length and revive after 5s.">Timed</button>
     </div>
     </div>
     <div class="hud-actions">
-    <button id="ai-toggle-1p" class="hud-pill" type="button" aria-pressed="false" title="Toggle 1P Optimal AI (does not record personal Best)">AI</button>
-    <button id="speed-1p" class="hud-pill" type="button" hidden="" title="AI playback speed">1×</button>
-    <button id="pause-1p" class="hud-pill" type="button" hidden="" title="Pause or resume (Space)">Pause</button>
-    <button id="reset-1p" class="hud-pill" type="button" hidden="" title="Reset to initial screen (R)">Reset</button>
+    <button id="ai-toggle-1p" class="hud-pill" type="button" aria-pressed="false" data-tip-title="1P Optimal AI" data-tip="Hamiltonian shortcuts on Easy; time-aware tail-safe BFS on obstacles. Unlocks 1×–15× speed." data-tip-meta="Disables personal Best saving">AI</button>
+    <button id="speed-1p" class="hud-pill" type="button" hidden="" data-tip-title="AI Speed" data-tip="Cycle playback speed: 1× / 2× / 5× / 15×.">1×</button>
+    <button id="pause-1p" class="hud-pill" type="button" hidden="" data-tip-title="Pause (Space)" data-tip="Freeze the game cleanly. Also auto-pauses on menus or tab switch.">Pause</button>
+    <button id="reset-1p" class="hud-pill" type="button" hidden="" data-tip-title="Reset (R)" data-tip="Return to the ready screen and unlock mode selection.">Reset</button>
     <span class="hud-sep" aria-hidden="true"></span>
-    <div class="players-switch" role="group" aria-label="Mode"><button type="button" data-switch="1">1P</button><button type="button" data-switch="2">Multi</button></div>
-    <button id="lab-button1" class="hud-pill" type="button" title="AI Lab & Overlay (L)">Lab</button>
-    <button id="settings-button" type="button" aria-label="Settings" title="Settings">
+    <div class="players-switch" role="group" aria-label="Mode"><button type="button" data-switch="1" data-tip-title="Single Player" data-tip="Solo Easy, Normal, Hard, or 5m Timed with personal Best tracking.">1P</button><button type="button" data-switch="2" data-tip-title="Multiplayer (P)" data-tip="2–12 snake arena: Timed length race or Survival hearts elimination.">Multi</button></div>
+    <button id="lab-button1" class="hud-pill" type="button" data-tip-title="AI Lab (L)" data-tip="Toggle canvas Vision overlay (V), inspect live solver decisions, or run Arena benchmarks.">Lab</button>
+    <button id="settings-button" type="button" aria-label="Settings" data-tip-title="Settings (Tab)" data-tip="Music, sound effects, and master volume.">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
         <path d="M9.8 3h4.4l.5 2.4 2 .9 2.1-1.3 2.2 3.8-1.7 1.7v2.4l1.7 1.7-2.2 3.8-2.1-1.3-2 .9-.5 2.4H9.8l-.5-2.4-2-.9-2.1 1.3L3 14.7l1.7-1.7v-2.4L3 8.9l2.2-3.8 2.1 1.3 2-.9L9.8 3Z"></path>
         <circle cx="12" cy="12" r="3.1"></circle>
       </svg>
     </button>
-    <button id="help-button" type="button" aria-label="Game rules">?</button>
+    <button id="help-button" type="button" aria-label="Game rules" data-tip-title="1P Rules (?)" data-tip="Full difficulty table, obstacle rules, and controls.">?</button>
     </div>
   </div>
 </div>
@@ -446,64 +455,64 @@ try {
   <div class="multi-top">
     <div class="multi-clock-group">
       <output id="clock" aria-label="Match clock">3:00</output>
-      <output id="multi-speed-readout" aria-label="Current speed">10 c/s</output>
-      <div id="multi-survival-pill" hidden="" aria-live="off">
+      <output id="multi-speed-readout" aria-label="Current speed" data-tip-title="Arena Speed" data-tip="Ramps steadily from 10 to 14 cells/s across the match (or first 3 min in Survival).">10 c/s</output>
+      <div id="multi-survival-pill" hidden="" aria-live="off" data-tip-title="Global Decay Timer" data-tip="Shared by all snakes. At 0s, every alive non-shielded snake loses −2 length; Length 2 snakes starve and lose 1 heart.">
         <span id="multi-survival-label">Grace 15s</span>
         <span class="surv-bar" aria-hidden="true"><span id="multi-survival-fill"></span></span>
       </div>
-      <output id="multi-shrink-badge" hidden="" aria-label="Border shrink status"></output>
+      <output id="multi-shrink-badge" hidden="" aria-label="Border shrink status" data-tip-title="Shrinking Border" data-tip="Outer walls close inward 1 ring every 15s after 30s grace (min 10×10 center arena)."></output>
     </div>
     <div id="actions" class="hud-actions">
-      <button id="speed-multi" class="hud-pill" type="button" hidden="" title="AI spectator speed">1×</button>
-      <button id="pause-multi" class="hud-pill" type="button" hidden="" title="Pause or resume (Space)">Pause</button>
-      <button id="reset-multi" class="hud-pill" type="button" hidden="" title="Reset match to initial screen (R)">Reset</button>
+      <button id="speed-multi" class="hud-pill" type="button" hidden="" data-tip-title="AI Spectator Speed" data-tip="Cycle simulation speed for 0-human matches: 1× / 2× / 5× / 15×.">1×</button>
+      <button id="pause-multi" class="hud-pill" type="button" hidden="" data-tip-title="Pause (Space)" data-tip="Freeze clocks, respawns, decay, and border shrink cleanly.">Pause</button>
+      <button id="reset-multi" class="hud-pill" type="button" hidden="" data-tip-title="Reset (R)" data-tip="Reset to the ready screen and unlock match settings.">Reset</button>
       <span class="hud-sep" id="multi-act-sep" aria-hidden="true" hidden=""></span>
-      <div class="players-switch" role="group" aria-label="Mode"><button type="button" data-switch="1">1P</button><button type="button" data-switch="2">Multi</button></div>
-      <button id="lab-button2" class="hud-pill" type="button" title="AI Lab & Overlay (L)">Lab</button>
-      <button id="settings-button2" type="button" aria-label="Settings" title="Settings">
+      <div class="players-switch" role="group" aria-label="Mode"><button type="button" data-switch="1" data-tip-title="Single Player (P)" data-tip="Solo Easy, Normal, Hard, or 5m Timed with personal Best tracking.">1P</button><button type="button" data-switch="2" data-tip-title="Multiplayer" data-tip="2–12 snake arena: Timed length race or Survival hearts elimination.">Multi</button></div>
+      <button id="lab-button2" class="hud-pill" type="button" data-tip-title="AI Lab (L)" data-tip="Toggle Vision overlay (V), live Voronoi &amp; solver telemetry, or headless Arena benchmarks.">Lab</button>
+      <button id="settings-button2" type="button" aria-label="Settings" data-tip-title="Settings (Tab)" data-tip="Music, sound effects, and master volume.">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
           <path d="M9.8 3h4.4l.5 2.4 2 .9 2.1-1.3 2.2 3.8-1.7 1.7v2.4l1.7 1.7-2.2 3.8-2.1-1.3-2 .9-.5 2.4H9.8l-.5-2.4-2-.9-2.1 1.3L3 14.7l1.7-1.7v-2.4L3 8.9l2.2-3.8 2.1 1.3 2-.9L9.8 3Z"></path>
           <circle cx="12" cy="12" r="3.1"></circle>
         </svg>
       </button>
-      <button id="help-button2" type="button" aria-label="Game rules">?</button>
+      <button id="help-button2" type="button" aria-label="Game rules" data-tip-title="Multiplayer Rules (?)" data-tip="Full breakdown of Timed, Survival, Decay, Shrink, crash loot, and AI tiers.">?</button>
     </div>
   </div>
   <div id="multi-setup">
     <div class="setup-group setup-seg" role="group" aria-label="Match mode">
-      <button type="button" data-mmode="timed">Timed</button>
-      <button type="button" data-mmode="survival">Survival</button>
+      <button type="button" data-mmode="timed" data-tip-title="Timed Mode" data-tip="1–60 min countdown. Longest snake at 0:00 wins. Crashes (including head-on) lose 20% length; 3+ snakes drop corpse food.">Timed</button>
+      <button type="button" data-mmode="survival" data-tip-title="Survival Mode" data-tip="Count-up clock with 1–10 Hearts. Last snake standing wins. Crashes cost 1 heart while keeping length as hunger reserve.">Survival</button>
     </div>
     <span class="hud-sep" aria-hidden="true"></span>
     <div class="setup-group" role="group" aria-label="Humans">
       <span class="setup-label">Humans</span>
-      <button type="button" data-humans="0">0</button>
-      <button type="button" data-humans="1">1</button>
-      <button type="button" data-humans="2">2</button>
+      <button type="button" data-humans="0" data-tip-title="0 Humans (AI Only)" data-tip="Watch AI snakes battle each other. Unlocks 1×–15× speed control.">0</button>
+      <button type="button" data-humans="1" data-tip-title="1 Human" data-tip="Steer P1 with WASD, Arrow keys, touch swipe, or Xbox controller.">1</button>
+      <button type="button" data-humans="2" data-tip-title="2 Humans" data-tip="Local 2-player: P1 uses WASD, P2 uses Arrow keys (or two Xbox controllers).">2</button>
     </div>
     <span class="hud-sep" aria-hidden="true"></span>
-    <div class="setup-group" role="group" aria-label="AI count">
+    <div class="setup-group" role="group" aria-label="AI count" data-tip-title="AI Snakes" data-tip="2–12 total snakes on one board. Click any AI badge on the cards below to cycle Easy / Medium / Hard / Optimal.">
       <span class="setup-label">AI</span>
       <button id="ai-dec" type="button" aria-label="Decrease AI count">−</button>
       <output id="ai-count" class="setup-count">1</output>
       <button id="ai-inc" type="button" aria-label="Increase AI count">+</button>
     </div>
     <span class="hud-sep" aria-hidden="true"></span>
-    <div class="setup-group" role="group" aria-label="Obstacles">
+    <div class="setup-group" role="group" aria-label="Obstacles" data-tip-title="Dynamic Obstacles (0–40)" data-tip="Rotating 1–3 cell obstacle groups. New groups spawn ≥ 10 steps from every alive head; shielded snakes pass through them.">
       <span class="setup-label">Obstacles</span>
       <input id="multi-obs" class="setup-slider" type="range" min="0" max="40" step="1" value="0" aria-label="Obstacle groups">
       <output id="multi-obs-val" class="setup-count">0</output>
     </div>
     <span class="hud-sep" aria-hidden="true"></span>
     <span id="setup-timed" class="setup-wrap">
-      <div class="setup-group" role="group" aria-label="Match duration">
+      <div class="setup-group" role="group" aria-label="Match duration" data-tip-title="Match Duration (1–60 min)" data-tip="Drag slider or click the number to type any integer 1–60 minutes. Speed ramps 10 → 14 cells/s across the match.">
         <span class="setup-label">Time</span>
         <input id="multi-time" class="setup-slider" type="range" min="1" max="60" step="1" value="3" aria-label="Match duration in minutes">
-        <input id="multi-time-num" class="setup-num" type="text" inputmode="numeric" maxlength="2" value="3" aria-label="Minutes" title="Drag slider or type 1–60 minutes"><span class="setup-unit">m</span>
+        <input id="multi-time-num" class="setup-num" type="text" inputmode="numeric" maxlength="2" value="3" aria-label="Minutes"><span class="setup-unit">m</span>
       </div>
     </span>
     <span id="setup-survival" class="setup-wrap" hidden="">
-      <div class="setup-group" role="group" aria-label="Hearts">
+      <div class="setup-group" role="group" aria-label="Hearts" data-tip-title="Hearts (1–10)" data-tip="Lives per snake. Crashing (including head-on) or starving at Length 2 costs 1 heart; 0 hearts eliminates you.">
         <span class="setup-label">Hearts</span>
         <button id="hearts-dec" type="button" aria-label="Decrease hearts">−</button>
         <output id="hearts-count" class="setup-count">3</output>
@@ -512,16 +521,16 @@ try {
       <span class="hud-sep" aria-hidden="true"></span>
       <div class="setup-group" role="group" aria-label="Hunger decay difficulty">
         <span class="setup-label">Decay</span>
-        <button type="button" data-decay="off">Off</button>
-        <button type="button" data-decay="easy">Easy</button>
-        <button type="button" data-decay="normal">Normal</button>
-        <button type="button" data-decay="hard">Hard</button>
+        <button type="button" data-decay="off" data-tip-title="Decay · Off" data-tip="No global length drain — pure hearts and combat.">Off</button>
+        <button type="button" data-decay="easy" data-tip-title="Decay · Easy" data-tip="20s opening grace, then all alive snakes lose −2 length every 14s (Length 2 loses 1 heart).">Easy</button>
+        <button type="button" data-decay="normal" data-tip-title="Decay · Normal" data-tip="15s opening grace, then all alive snakes lose −2 length every 9s (Length 2 loses 1 heart).">Normal</button>
+        <button type="button" data-decay="hard" data-tip-title="Decay · Hard" data-tip="10s opening grace, then all alive snakes lose −2 length every 5s (Length 2 loses 1 heart).">Hard</button>
       </div>
       <span class="hud-sep" aria-hidden="true"></span>
       <div class="setup-group" role="group" aria-label="Shrinking border">
         <span class="setup-label">Shrink</span>
-        <button type="button" data-shrink="0">Off</button>
-        <button type="button" data-shrink="1">On</button>
+        <button type="button" data-shrink="0" data-tip-title="Shrink · Off" data-tip="Full board remains open for the entire match.">Off</button>
+        <button type="button" data-shrink="1" data-tip-title="Shrink · On" data-tip="Starts after 30s grace, closing 1 outer ring every 15s (3s orange warning) down to a 10×10 center arena.">On</button>
       </div>
     </span>
   </div>
@@ -656,7 +665,111 @@ try {
     <div id="arena-results"></div>
   </div>
 </aside>
+<div id="ui-tip" role="tooltip" aria-hidden="true"></div>
 <script>
+// Shared lightweight floating dark-serif tooltip for mode/rule/AI-tier controls
+(function () {
+  const tip = document.getElementById('ui-tip');
+  if (!tip) return;
+  let activeEl = null, showTimer = 0, hideTimer = 0, visible = false;
+
+  function place(el) {
+    const r = el.getBoundingClientRect();
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let left = r.left + r.width / 2 - tw / 2;
+    left = Math.max(10, Math.min(innerWidth - tw - 10, left));
+    let top = r.bottom + 8;
+    if (top + th > innerHeight - 10) top = Math.max(10, r.top - th - 8);
+    tip.style.left = Math.round(left) + 'px';
+    tip.style.top = Math.round(top) + 'px';
+  }
+  function renderTip(el) {
+    const title = el.dataset.tipTitle || '';
+    const body = el.dataset.tip || '';
+    const meta = el.dataset.tipMeta || '';
+    if (!title && !body) return false;
+    tip.textContent = '';
+    if (title) {
+      const t = document.createElement('span');
+      t.className = 'tip-title';
+      t.textContent = title;
+      tip.appendChild(t);
+    }
+    if (body) tip.appendChild(document.createTextNode(body));
+    if (meta) {
+      const m = document.createElement('span');
+      m.className = 'tip-meta';
+      m.textContent = meta;
+      tip.appendChild(m);
+    }
+    return true;
+  }
+  function showNow(el) {
+    if (!el || !el.isConnected || !renderTip(el)) return;
+    place(el);
+    tip.classList.add('show');
+    tip.setAttribute('aria-hidden', 'false');
+    visible = true;
+  }
+  function hideNow() {
+    clearTimeout(showTimer); clearTimeout(hideTimer);
+    activeEl = null; visible = false;
+    tip.classList.remove('show');
+    tip.setAttribute('aria-hidden', 'true');
+  }
+  function enter(el) {
+    if (!el || el === activeEl) return;
+    clearTimeout(hideTimer); clearTimeout(showTimer);
+    activeEl = el;
+    if (visible) showNow(el);
+    else showTimer = setTimeout(() => showNow(el), 150);
+  }
+  function tipTargetFromEvent(e) {
+    const direct = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
+    if (direct && !direct.disabled) return direct;
+    // Also detect hover over disabled buttons inside HUDs (browsers skip pointerover on disabled <button>)
+    const hudBox = e.target && e.target.closest ? e.target.closest('#hud, #hud2') : null;
+    if (hudBox && typeof e.clientX === 'number') {
+      const candidates = hudBox.querySelectorAll('[data-tip]:disabled');
+      for (let i = 0; i < candidates.length; i++) {
+        const r = candidates[i].getBoundingClientRect();
+        if (r.width && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+          return candidates[i];
+        }
+      }
+    }
+    return direct;
+  }
+  document.addEventListener('pointerover', e => {
+    if (e.pointerType === 'touch') return;
+    const el = tipTargetFromEvent(e);
+    if (el) enter(el);
+  });
+  document.addEventListener('pointermove', e => {
+    if (e.pointerType === 'touch') return;
+    if (!e.target || !e.target.closest || !e.target.closest('#hud, #hud2')) return;
+    const el = tipTargetFromEvent(e);
+    if (el) enter(el);
+    else if (activeEl && activeEl.disabled) { clearTimeout(showTimer); hideTimer = setTimeout(hideNow, 90); }
+  });
+  document.addEventListener('pointerout', e => {
+    if (!activeEl) return;
+    const next = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('[data-tip]') : null;
+    if (next === activeEl) return;
+    if (next) { enter(next); return; }
+    clearTimeout(showTimer);
+    hideTimer = setTimeout(hideNow, 90);
+  });
+  document.addEventListener('focusin', e => {
+    const el = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
+    if (el && el.matches && el.matches(':focus-visible')) enter(el);
+  });
+  document.addEventListener('focusout', () => hideNow());
+  document.addEventListener('pointerdown', () => hideNow());
+  window.addEventListener('blur', () => hideNow());
+  window.addEventListener('resize', () => { if (visible && activeEl) place(activeEl); });
+  window.snakeHideTip = hideNow;
+})();
 window.snakeLabState = {
   overlay: { enabled: false, path: true, space: true, cycle: true },
   telemetry1P: null,
@@ -1775,6 +1888,12 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   ];
   const AI_TIERS = ['easy', 'medium', 'hard', 'optimal'];
   const TIER_LABEL = { easy:'Easy', medium:'Medium', hard:'Hard', optimal:'Optimal' };
+  const TIER_TIP = {
+    easy:    'Slightly below average human · ~200 ms cut-off lag, obstacle BFS & 10-cell dead-end check.',
+    medium:  'Solid human level · ~100 ms cut-off lag, nearest-food BFS & 18-cell pocket safety.',
+    hard:    'Strong tactical AI · 0 ms reflex, exact Voronoi 1-food race, tail-safe flood-fill & head-on dodge.',
+    optimal: 'Apex engine · exact 3-food/corpse Bellman tours, 5-ply 1v1 / 4-ply FFA Alpha-Beta Minimax, normalized Voronoi & shield sprint.'
+  };
   const CONFIG_STORAGE = 'snake-multi-config-v1';
   const START_SPEED = 10, MAX_SPEED = 14;
   const MIN_MINUTES = 1, MAX_MINUTES = 60, DEFAULT_MINUTES = 3;
@@ -2050,7 +2169,9 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
         tierBtn.type = 'button';
         tierBtn.className = 'm-tier';
         tierBtn.textContent = TIER_LABEL[role] || 'Optimal';
-        tierBtn.title = 'Click to cycle Easy / Medium / Hard / Optimal';
+        tierBtn.dataset.tipTitle = 'AI · ' + (TIER_LABEL[role] || 'Optimal');
+        tierBtn.dataset.tip = TIER_TIP[role] || TIER_TIP.optimal;
+        tierBtn.dataset.tipMeta = canEditRoster() ? 'Click to cycle Easy / Medium / Hard / Optimal' : '';
         tierBtn.addEventListener('click', () => {
           tierBtn.blur();
           if (!canEditRoster()) return;
@@ -2867,7 +2988,10 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
         b.disabled = locked;
       });
       uiCards.forEach(u => {
-        if (u.tierBtn) u.tierBtn.disabled = locked;
+        if (u.tierBtn) {
+          u.tierBtn.disabled = locked;
+          u.tierBtn.dataset.tipMeta = locked ? 'Reset match to change AI tier' : 'Click to cycle Easy / Medium / Hard / Optimal';
+        }
         if (u.hearts) u.hearts.hidden = !surv;
       });
       if (geometry && isActive()) {
