@@ -1,5 +1,6 @@
 # CHANGELOG.md
 
+- 2026-12-07 · Antigravity · Expanded and structured `1P Rules` and `Multiplayer Rules` dialogs in `Snake.html` into clear headed sections with a visual 20% crash-penalty scale strip, explicit 2-snake vs 3+ snake corpse-food drop rules, shield/wall/head-on details, and full controls reference.
 - 2026-12-07 · Antigravity · Added corpse-food drops in `3+` snake Multiplayer matches (`1` food per `2` length lost, evenly spaced along the fallen snake's body with a subtle yellow halo frame; disabled in `2`-snake matches) across `Snake.html`, `ai-engine.js` Arena, `README.md`, and `AGENTS.md`.
 - 2026-12-07 · Antigravity · Redesigned mode-specific `?` rules dialogs (`1P Rules` and `Multiplayer Rules`) in `Snake.html` with a top key-facts strip, concise labeled rows, and a 2-column AI tier summary instead of dense paragraphs.
 - 2026-12-07 · Antigravity · Changed Multiplayer crash penalty from flat `-10` to proportional `20%` (`2` per `10` length, min `2`, floor `2`; head-on still `0`) across `Snake.html`, `ai-engine.js` Arena, `README.md`, and `AGENTS.md`, and added crash-point floating penalty text (`−N` / `0`) plus respawn card status labels (`−N · Respawn 3s` / `Head-on · 3s`).
