@@ -1578,15 +1578,18 @@
       }
 
       const eatenIndices = new Set();
+      const corpseDrops = [];
       for (let i = 0; i < N; i++) {
         const a = info[i];
         if (!a) continue;
         const p = a.p;
         if (dead[i]) {
           deaths[i]++;
+          const oldBody = p.body.slice();
+          const rawLoss = headOn[i] ? 0 : Math.min(p.body.length - 2, Math.max(2, Math.floor(p.body.length / 10) * 2));
           p.alive = false; p.respawnIn = 3000;
-          const loss = Math.max(2, Math.floor(p.body.length / 10) * 2);
-          p.nextLength = headOn[i] ? p.body.length : Math.max(2, p.body.length - loss);
+          p.nextLength = Math.max(2, p.body.length - rawLoss);
+          if (N >= 3 && rawLoss >= 2) corpseDrops.push({ body: oldBody, count: Math.floor(rawLoss / 2) });
         } else {
           p.body.unshift(a.head);
           if (a.eating >= 0 && !eatenIndices.has(a.eating)) {
@@ -1598,6 +1601,27 @@
         }
       }
       if (eatenIndices.size) foods = foods.filter((_, idx) => !eatenIndices.has(idx));
+      if (corpseDrops.length) {
+        const taken = new Set(obsSet);
+        for (const q of players) if (q.alive) for (const pt of q.body) taken.add(pt.x + ',' + pt.y);
+        for (const f of foods) taken.add(f.x + ',' + f.y);
+        for (const d of corpseDrops) {
+          const seen = new Set(), spots = [];
+          for (const pt of d.body) {
+            if (pt.x < 0 || pt.x >= c || pt.y < 0 || pt.y >= r) continue;
+            const k = pt.x + ',' + pt.y;
+            if (seen.has(k) || taken.has(k)) continue;
+            seen.add(k); spots.push(pt);
+          }
+          const n = Math.min(d.count, spots.length);
+          for (let k = 0; k < n; k++) {
+            const idx = n === 1 ? 0 : Math.floor((k * (spots.length - 1)) / (n - 1));
+            const pt = spots[idx];
+            foods.push({ x: pt.x, y: pt.y });
+            taken.add(pt.x + ',' + pt.y);
+          }
+        }
+      }
       if (!foods.length) spawnF();
 
       for (const p of players) {

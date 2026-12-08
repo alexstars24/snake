@@ -409,7 +409,7 @@ try {
   </div>
   <div class="rules-list">
     <div class="rules-row"><b>Roster</b><span>2–12 snakes (0–2 humans + AI). Start at 2, each food +2 (up to 4–14 foods). Longest at 0:00 wins; no pause.</span></div>
-    <div class="rules-row"><b>Crashing</b><span>Lose 2 per 10 length, min 2, floor 2 (−2 under 20, −4 in 20s, −6 in 30s). Head-on collisions lose 0.</span></div>
+    <div class="rules-row"><b>Crashing</b><span>Lose 2 per 10 length, min 2, floor 2 (−2 under 20, −4 in 20s, −6 in 30s). In 3+ snake matches, lost length drops as food along the fallen body (no drops in 2-snake matches). Head-on collisions lose 0.</span></div>
     <div class="rules-row"><b>Shield</b><span>2s protection after respawn passes through snakes and obstacles; walls still kill.</span></div>
     <div class="rules-row"><b>Obstacles</b><span>0–40 rotating groups (1–3 cells), spawning ≥ 10 steps from every alive head.</span></div>
   </div>
@@ -2027,6 +2027,33 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     p.alive = true; p.invuln = INVULN_MS; p.plan = null;
     audio.revive();
   }
+  function dropCorpseFood(body, count) {
+    if (count <= 0 || players.length <= 2) return 0;
+    const taken = new Set();
+    for (const q of players) {
+      if (q.alive) q.body.forEach(c => taken.add(cellKey(c.x, c.y)));
+      else if (q.plan) q.plan.body.forEach(c => taken.add(cellKey(c.x, c.y)));
+    }
+    obstacles.forEach(o => o.cells.forEach(c => taken.add(cellKey(c.x, c.y))));
+    foods.forEach(f => taken.add(cellKey(f.x, f.y)));
+    const seen = new Set(), spots = [];
+    for (const c of body) {
+      if (c.x < 0 || c.x >= cols || c.y < 0 || c.y >= rows) continue;
+      const k = cellKey(c.x, c.y);
+      if (seen.has(k) || taken.has(k)) continue;
+      seen.add(k);
+      spots.push(c);
+    }
+    if (!spots.length) return 0;
+    const n = Math.min(count, spots.length);
+    for (let k = 0; k < n; k++) {
+      const idx = n === 1 ? 0 : Math.floor((k * (spots.length - 1)) / (n - 1));
+      const c = spots[idx];
+      foods.push({ x: c.x, y: c.y, drop: true });
+    }
+    return n;
+  }
+
   function killSnake(p, isHeadOn) {
     const loss = isHeadOn ? 0 : crashPenalty(p.body.length);
     const head = p.body[0];
@@ -2040,6 +2067,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     p.alive = false; p.respawnIn = RESPAWN_MS; p.plan = null; p.turns = [];
     p.lastLoss = loss; p.lastHeadOn = isHeadOn;
     p.nextLength = Math.max(START_LENGTH, p.body.length - loss);
+    return loss;
   }
 
   function step(stepMs) {
@@ -2093,6 +2121,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     }
 
     const eaten = new Set();
+    const corpseDrops = [];
     let anyDeath = false;
     for (let i = 0; i < N; i++) {
       const a = info[i];
@@ -2100,7 +2129,8 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       const p = a.p;
       if (deaths[i]) {
         anyDeath = true;
-        killSnake(p, headOn[i]);
+        const loss = killSnake(p, headOn[i]);
+        if (N >= 3 && loss >= GROWTH) corpseDrops.push({ body: p.ghost.body, count: Math.floor(loss / GROWTH) });
         continue;
       }
       p.body.unshift(a.head); p.moved = true;
@@ -2113,6 +2143,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     }
     if (anyDeath) audio.end();
     if (eaten.size) foods = foods.filter((_, idx) => !eaten.has(idx));
+    for (const d of corpseDrops) dropCorpseFood(d.body, d.count);
     if (!foods.length) spawnFood();
     for (const p of players) if (!p.alive && !p.plan) planRespawn(p);
 
@@ -2430,9 +2461,16 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
         ctx.moveTo(x + s * .75, y + s * .25); ctx.lineTo(x + s * .25, y + s * .75); ctx.stroke();
       }
     }
-    ctx.globalAlpha = dim; ctx.fillStyle = palette.yellow;
     const fs = cell*.62, fo = (cell-fs)/2;
-    for (const f of foods) ctx.fillRect(g.x+f.x*cell+fo,g.y+f.y*cell+fo,fs,fs);
+    for (const f of foods) {
+      const fx = g.x + f.x * cell + fo, fy = g.y + f.y * cell + fo;
+      ctx.globalAlpha = dim; ctx.fillStyle = palette.yellow;
+      ctx.fillRect(fx, fy, fs, fs);
+      if (f.drop) {
+        ctx.globalAlpha = dim * .38; ctx.strokeStyle = palette.yellow; ctx.lineWidth = 1;
+        ctx.strokeRect(fx - 2, fy - 2, fs + 4, fs + 4);
+      }
+    }
     const t = state==='running' ? Math.min(1,accumulator/stepInterval()) : 1;
     players.forEach((p,i) => {
       const col = COLORS[i % COLORS.length];
