@@ -3,10 +3,10 @@
 
   const MULTI_ENGINES = [
     { id: 'human',   name: 'Human',   desc: 'Manual keyboard or controller input' },
-    { id: 'easy',    name: 'Easy',    desc: 'Beginner AI (~200ms cut-off lag, loose chase, turn overshoots)' },
-    { id: 'medium',  name: 'Medium',  desc: 'Casual AI (~100ms cut-off lag, obstacle-aware BFS, basic pocket check)' },
-    { id: 'hard',    name: 'Hard',    desc: 'Strong AI (0ms reflex, BFS + flood-fill safety + head-on dodge, no Voronoi/Minimax)' },
-    { id: 'optimal', name: 'Optimal', desc: 'Apex AI (Bellman 4-food/corpse tour, 4-ply Alpha-Beta Minimax, multi-opponent tracking, time-aware safety, chamber traps & safe-landing shield)' }
+    { id: 'easy',    name: 'Easy',    desc: 'Slightly below average human (~200ms cut-off lag, obstacle-aware BFS, small dead-end check & casual turns)' },
+    { id: 'medium',  name: 'Medium',  desc: 'Solid human level (~100ms cut-off lag, obstacle-aware nearest-food BFS & 18-cell pocket safety)' },
+    { id: 'hard',    name: 'Hard',    desc: 'Strong tactical AI (0ms reflex, exact Voronoi 1-food race, tail-safe flood-fill & head-on dodge)' },
+    { id: 'optimal', name: 'Optimal', desc: 'Apex AI (exact 3-food/corpse Bellman tours, 5-ply 1v1 / 4-ply FFA Alpha-Beta Minimax, normalized Voronoi control, time-aware safety, chamber traps & safe-landing shield)' }
   ];
 
   const ORTHO = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -838,16 +838,23 @@
     return grid;
   }
 
+  function blockReverseCell(grid, cols, rows, me) {
+    const rx = me.body[0].x - me.dir[0], ry = me.body[0].y - me.dir[1];
+    if (rx >= 0 && rx < cols && ry >= 0 && ry < rows) grid[ry * cols + rx] = 1;
+  }
+
   function chooseMultiEasy(state, meIdx) {
     const { cols, rows, players, foods, obstacles } = state;
     const me = players[meIdx];
     const mem = getAIMem(me);
-    // 2-tick (~200ms) reaction lag to opponent cut-offs: avoids walls, obstacles & established bodies, but humans can cut it off!
+    // Slightly below average human: ~200ms (2-tick) reaction lag to opponent cut-offs, real obstacle-aware BFS
+    // and small pocket avoidance so it doesn't randomly suicide on obstacles, with loose target lock & casual turns.
     const perceived = buildDelayedLethal(cols, rows, players, meIdx, 2, mem, obstacles);
+    blockReverseCell(perceived, cols, rows, me);
     const hx = me.body[0].x, hy = me.body[0].y;
-    const cands = relDirs(me.dir); // [Left, Straight, Right]
+    const minSpace = Math.min(me.body.length, 10);
 
-    // Lock loosely onto one food until eaten (75% closest, 25% random food)
+    // Loose target lock (75% nearest food, 25% random food)
     if (!mem.target || !foods.some(f => f.x === mem.target.x && f.y === mem.target.y)) {
       if (foods.length) {
         if (foods.length > 1 && Math.random() < 0.25) {
@@ -863,36 +870,43 @@
       } else mem.target = null;
     }
 
-    const safe = [];
+    const targets = mem.target ? [mem.target] : foods;
+    const path = bfsPath(cols, rows, hx, hy, targets, perceived, null) || bfsPath(cols, rows, hx, hy, foods, perceived, null);
+    if (path && path.length) {
+      const first = path[0];
+      const ff = floodFill(cols, rows, first.x, first.y, perceived, minSpace + 4, -1, false, false);
+      if (ff.count >= minSpace) {
+        const moveDir = [first.x - hx, first.y - hy];
+        const isStraight = moveDir[0] === me.dir[0] && moveDir[1] === me.dir[1];
+        // Casual human turn cadence: 22% chance to go 1 extra step straight if safe
+        if (!isStraight && Math.random() < 0.22) {
+          const sx = hx + me.dir[0], sy = hy + me.dir[1];
+          if (sx >= 0 && sx < cols && sy >= 0 && sy < rows && !perceived[sy * cols + sx]) {
+            const sff = floodFill(cols, rows, sx, sy, perceived, minSpace + 2, -1, false, false);
+            if (sff.count >= minSpace) {
+              return { dir: me.dir, intent: 'Casual chase', debug: { head: me.body[0], path, safeCount: sff.count } };
+            }
+          }
+        }
+        return { dir: moveDir, intent: 'Casual chase', debug: { head: me.body[0], path, safeCount: ff.count } };
+      }
+    }
+
+    const cands = relDirs(me.dir);
+    const opts = [];
     for (let i = 0; i < 3; i++) {
       const nx = hx + cands[i][0], ny = hy + cands[i][1];
       if (nx < 0 || nx >= cols || ny < 0 || ny >= rows || perceived[ny * cols + nx]) continue;
+      const ff = floodFill(cols, rows, nx, ny, perceived, minSpace + 6, -1, false, false);
       const dist = mem.target ? manhattan(nx, ny, mem.target.x, mem.target.y) : 0;
-      safe.push({ rel: i, dir: cands[i], dist, nx, ny });
+      opts.push({ dir: cands[i], nx, ny, dist, count: ff.count, safe: ff.count >= minSpace });
     }
-    if (!safe.length) return { dir: me.dir, intent: 'Trapped', debug: { head: me.body[0] } };
-
-    // Straight-line inertia / occasional overshoot: Easy moves in loose, human-like segments
-    const straightOpt = safe.find(s => s.rel === 1);
-    if (mem.straightHold > 0 && straightOpt) {
-      mem.straightHold--;
-      return { dir: straightOpt.dir, intent: 'Drifting', debug: { head: me.body[0], path: [{ x: straightOpt.nx, y: straightOpt.ny }], safeCount: safe.length } };
-    }
-
-    safe.sort((a, b) => a.dist - b.dist);
-    let pick = safe[0];
-    if (pick.rel !== 1 && straightOpt && Math.random() < 0.24) {
-      pick = straightOpt;
-    } else if (safe.length > 1 && Math.random() < 0.14) {
-      pick = safe[1];
-    }
-
-    if (pick.rel !== 1) mem.straightHold = Math.random() < 0.45 ? 1 : 0;
-
+    if (!opts.length) return { dir: me.dir, intent: 'Trapped', debug: { head: me.body[0] } };
+    opts.sort((a, b) => (a.safe !== b.safe ? (a.safe ? -1 : 1) : (!a.safe ? b.count - a.count : a.dist - b.dist)));
     return {
-      dir: pick.dir,
-      intent: 'Casual roam',
-      debug: { head: me.body[0], path: mem.target ? [{ x: pick.nx, y: pick.ny }, mem.target] : [{ x: pick.nx, y: pick.ny }], safeCount: safe.length }
+      dir: opts[0].dir,
+      intent: opts[0].safe ? 'Casual chase' : 'Space fallback',
+      debug: { head: me.body[0], path: [{ x: opts[0].nx, y: opts[0].ny }], safeCount: opts[0].count }
     };
   }
 
@@ -900,8 +914,11 @@
     const { cols, rows, players, foods, obstacles } = state;
     const me = players[meIdx];
     const mem = getAIMem(me);
-    // 1-tick (~100ms) reaction lag on sudden opponent cut-offs; real BFS around obstacles + modest 16-cell pocket check.
+    // Solid average human: ~100ms (1-tick) cut-off lag, obstacle-aware BFS to nearest food,
+    // 18-cell pocket check, and mild 10% straight-line human cadence.
+    // No 0ms head-on dodge and no Voronoi opponent-race calculation (reserved for Hard/Optimal).
     const perceived = buildDelayedLethal(cols, rows, players, meIdx, 1, mem, obstacles);
+    blockReverseCell(perceived, cols, rows, me);
     const hx = me.body[0].x, hy = me.body[0].y;
     const minSpace = Math.min(me.body.length + 2, 18);
 
@@ -912,7 +929,8 @@
       if (ff.count >= minSpace) {
         const moveDir = [first.x - hx, first.y - hy];
         const isStraight = moveDir[0] === me.dir[0] && moveDir[1] === me.dir[1];
-        if (!isStraight && Math.random() < 0.14) {
+        // Mild human turn cadence (18% chance to hold straight 1 extra tick when safe and not adjacent to food)
+        if (!isStraight && path.length > 2 && Math.random() < 0.18) {
           const sx = hx + me.dir[0], sy = hy + me.dir[1];
           if (sx >= 0 && sx < cols && sy >= 0 && sy < rows && !perceived[sy * cols + sx]) {
             const sff = floodFill(cols, rows, sx, sy, perceived, minSpace + 4, -1, false, false);
@@ -931,21 +949,20 @@
       const d = manhattan(hx, hy, foods[f].x, foods[f].y);
       if (d < bestD) { bestD = d; nearest = foods[f]; }
     }
-    const opts = [];
+    let best = null;
     for (let i = 0; i < 3; i++) {
       const nx = hx + cands[i][0], ny = hy + cands[i][1];
       if (nx < 0 || nx >= cols || ny < 0 || ny >= rows || perceived[ny * cols + nx]) continue;
-      const ff = floodFill(cols, rows, nx, ny, perceived, minSpace + 8, -1, false, false);
-      const dist = nearest ? manhattan(nx, ny, nearest.x, nearest.y) : 0;
-      opts.push({ rel: i, dir: cands[i], nx, ny, dist, count: ff.count, safe: ff.count >= minSpace });
+      const ff = floodFill(cols, rows, nx, ny, perceived, Math.max(me.body.length + 10, 40), -1, false, false);
+      const dFood = nearest ? manhattan(nx, ny, nearest.x, nearest.y) : 0;
+      const sc = ff.count * 20 - dFood * 4;
+      if (!best || sc > best.sc) best = { dir: cands[i], sc, count: ff.count, nx, ny };
     }
-    if (!opts.length) return { dir: me.dir, intent: 'Trapped', debug: { head: me.body[0] } };
-    opts.sort((a, b) => (a.safe !== b.safe ? (a.safe ? -1 : 1) : (!a.safe ? b.count - a.count : a.dist - b.dist)));
-    const pick = opts[0];
+    if (!best) return { dir: me.dir, intent: 'Trapped', debug: { head: me.body[0] } };
     return {
-      dir: pick.dir,
-      intent: pick.safe ? 'Nearest food' : 'Space fallback',
-      debug: { head: me.body[0], path: [{ x: pick.nx, y: pick.ny }], safeCount: pick.count }
+      dir: best.dir,
+      intent: 'Safe detour',
+      debug: { head: me.body[0], path: [{ x: best.nx, y: best.ny }], safeCount: best.count }
     };
   }
 
@@ -1184,41 +1201,47 @@
     return null;
   }
 
-  // Hard tier: 0ms reflex, exact BFS + flood-fill safety + 1-step head-on avoidance + Manhattan food contest.
-  // Leaves Voronoi territory, Bellman multi-food tours, 4-ply Alpha-Beta Minimax, and shield sprinting to Optimal.
+  // Hard tier: 0ms reflex, exact Voronoi 1-food race, tail-safe flood-fill & 1-step head-on dodge.
+  // Leaves multi-food Bellman tours, territory control, Alpha-Beta Minimax, chamber traps, and shield sprinting to Optimal.
   function chooseMultiHard(state, meIdx) {
     const { cols, rows, players, foods, obstacles } = state;
     const me = players[meIdx];
+    const isFFA = players.length >= 3;
+    // Use ignoreInvulnSafety=true because Hard has no shield-landing planner (avoids dying on obstacles as shield expires)
     const lethalMe = buildMultiLethal(cols, rows, players, meIdx, true, obstacles);
+    blockReverseCell(lethalMe, cols, rows, me);
+    const blockedOpp = buildOppBlockedGrid(cols, rows, players, meIdx, obstacles);
     const hx = me.body[0].x, hy = me.body[0].y;
     const oppNext = collectOppNextHeads(cols, rows, players, meIdx);
+    const myTail = me.body[me.body.length - 1];
+    const tailIdx = myTail.y * cols + myTail.x;
 
+    // Exact 1-food Voronoi race (no multi-food chaining, no territory shaping, no Minimax)
+    const vor = computeMultiVoronoi(cols, rows, players, meIdx, { x: hx, y: hy }, lethalMe, blockedOpp, false);
     let targetFood = null, bestTargetScore = -1e9;
     for (let f = 0; f < foods.length; f++) {
-      const dMe = manhattan(hx, hy, foods[f].x, foods[f].y);
-      let dOpp = 999;
-      for (let pi = 0; pi < players.length; pi++) {
-        if (pi === meIdx || !players[pi].alive) continue;
-        const d = manhattan(players[pi].body[0].x, players[pi].body[0].y, foods[f].x, foods[f].y);
-        if (d < dOpp) dOpp = d;
-      }
-      const sc = (dMe < dOpp ? 200 : 0) - dMe * 5;
+      const fi = foods[f].y * cols + foods[f].x;
+      const dMe = vor.distMe[fi];
+      if (dMe >= 1e8) continue;
+      const dOpp = vor.distOpp[fi];
+      const pWin = Math.max(0.25, winProbForMargin(dOpp - dMe, isFFA));
+      const sc = pWin * gPow(dMe);
       if (sc > bestTargetScore) { bestTargetScore = sc; targetFood = foods[f]; }
     }
 
     const targets = targetFood ? [targetFood] : foods;
     const path = bfsPath(cols, rows, hx, hy, targets, lethalMe, null) || bfsPath(cols, rows, hx, hy, foods, lethalMe, null);
-    const minSpace = Math.min(me.body.length + 4, 34);
+    const minSpace = Math.min(me.body.length + 2, 26);
 
     if (path && path.length) {
       const first = path[0];
       const fi = first.y * cols + first.x;
       if (!oppNext.has(fi)) {
-        const ff = floodFill(cols, rows, first.x, first.y, lethalMe, minSpace + 8, -1, false, false);
-        if (ff.count >= minSpace) {
+        const ff = floodFill(cols, rows, first.x, first.y, lethalMe, minSpace + 8, tailIdx, false, false);
+        if (ff.count >= minSpace || ff.reachedTarget) {
           return {
             dir: [first.x - hx, first.y - hy],
-            intent: 'Tactical BFS',
+            intent: 'Voronoi race',
             debug: { head: me.body[0], path, safeCount: ff.count }
           };
         }
@@ -1230,9 +1253,10 @@
     for (let i = 0; i < 3; i++) {
       const nx = hx + cands[i][0], ny = hy + cands[i][1];
       if (nx < 0 || nx >= cols || ny < 0 || ny >= rows || lethalMe[ny * cols + nx]) continue;
-      const ff = floodFill(cols, rows, nx, ny, lethalMe, Math.max(me.body.length + 18, 80), -1, false, false);
+      const ff = floodFill(cols, rows, nx, ny, lethalMe, Math.max(me.body.length + 14, 65), tailIdx, false, false);
       const dFood = targetFood ? manhattan(nx, ny, targetFood.x, targetFood.y) : 0;
-      const score = ff.count * 25 - (oppNext.has(ny * cols + nx) ? 600 : 0) - dFood * 2;
+      const safeBonus = (ff.count >= minSpace || ff.reachedTarget) ? 1200 : 0;
+      const score = safeBonus + ff.count * 22 - (oppNext.has(ny * cols + nx) ? 750 : 0) - dFood * 5;
       if (!best || score > best.score) best = { dir: cands[i], score, count: ff.count, nx, ny };
     }
     if (!best) return { dir: me.dir, intent: 'Trapped', debug: { head: me.body[0] } };
@@ -1250,8 +1274,8 @@
   // exact 20% crash & corpse-food economics + endgame lockdown
   // =========================================================================
 
-  // Predict a smart 1-step greedy move for a secondary opponent (avoids walls/bodies/obstacles & moves toward nearest food or open space)
-  function predictSmartOppDir(cols, rows, players, oppIdx, foods, obsGrid, stepMs) {
+  // Predict a smart 1-step greedy move for an opponent (avoids walls/bodies/obstacles & uses exact BFS fields when cached)
+  function predictSmartOppDir(cols, rows, players, oppIdx, foods, obsGrid, stepMs, fieldMap) {
     const opp = players[oppIdx];
     if (!opp || !opp.alive) return [1, 0];
     const dt = stepMs || 100;
@@ -1280,10 +1304,12 @@
       if (blocked) continue;
       let dFood = 999;
       for (let f = 0; f < foods.length; f++) {
-        const d = manhattan(nx, ny, foods[f].x, foods[f].y);
+        let d;
+        const fld = fieldMap && fieldMap.get(foods[f].y * cols + foods[f].x);
+        if (fld && fld[ni] < 9000) d = fld[ni];
+        else d = manhattan(nx, ny, foods[f].x, foods[f].y);
         if (d < dFood) dFood = d;
       }
-      // Slight tie-break for staying away from wall edges
       const edge = Math.min(nx, cols - 1 - nx, ny, rows - 1 - ny);
       const sc = -dFood * 10 + Math.min(edge, 3) * 2;
       if (!best || sc > best.sc) best = { dir: oDirs[k], sc };
@@ -1420,10 +1446,10 @@
     return d;
   }
 
-  // Bellman-consistent discounted multi-food tour evaluator (1 food = +2 length = 4000 pts, gamma = 0.92 per tick).
-  // Strictly satisfies V(eat now) > V(orbit 1 step away) for ALL food configurations, eliminating orbiting completely.
+  // Bellman-consistent discounted multi-food tour evaluator (1 food = +2 length = 4000 pts, gamma = 0.945 per tick).
+  // Strictly satisfies V(eat now) > V(orbit 1 step away) while keeping strong food pull across 48x28 and 61x36 boards.
   const FOOD_PTS = 4000;
-  const GAMMA = 0.92;
+  const GAMMA = 0.945;
   const GAMMA_POW = new Float64Array(160);
   GAMMA_POW[0] = 1;
   for (let i = 1; i < 160; i++) GAMMA_POW[i] = GAMMA_POW[i - 1] * GAMMA;
@@ -1436,9 +1462,11 @@
     return Math.max(0.04, 0.22 / (1 - margin));
   }
 
-  function computeMultiFoodTour(cols, rows, foods, distMe, distOpp, blockedMe, isFFA) {
+  // Exact 3-food ordered Bellman tour over top-6 foods. Reuses optional `cachedFields` (Map<cellIdx, Int16Array>)
+  // computed at root so strategic candidate steps avoid redundant full-board BFSes.
+  function computeMultiFoodTour(cols, rows, foods, distMe, distOpp, blockedMe, isFFA, cachedFields) {
     const F = foods.length;
-    if (!F) return { bestVal: 0, bestTarget: null, topFoods: [], secondarySum: 0 };
+    if (!F) return { bestVal: 0, bestTarget: null, topFoods: [], secondarySum: 0, fieldMap: cachedFields || new Map() };
 
     const ranked = [];
     for (let f = 0; f < F; f++) {
@@ -1449,72 +1477,97 @@
       const margin = dOpp - dMe;
       ranked.push({ f, fi, x: foods[f].x, y: foods[f].y, dMe, dOpp, margin, drop: !!foods[f].drop });
     }
-    if (!ranked.length) return { bestVal: 0, bestTarget: null, topFoods: [], secondarySum: 0 };
+    if (!ranked.length) return { bestVal: 0, bestTarget: null, topFoods: [], secondarySum: 0, fieldMap: cachedFields || new Map() };
 
     ranked.sort((a, b) => {
-      const sa = winProbForMargin(a.margin, isFFA) * gPow(a.dMe);
-      const sb = winProbForMargin(b.margin, isFFA) * gPow(b.dMe);
+      const sa = winProbForMargin(a.margin, isFFA) * gPow(a.dMe) * (a.drop ? 1.05 : 1.0);
+      const sb = winProbForMargin(b.margin, isFFA) * gPow(b.dMe) * (b.drop ? 1.05 : 1.0);
       return sb - sa;
     });
     const topK = Math.min(ranked.length, 6);
+    const fieldMap = cachedFields || new Map();
     const fields = new Array(topK);
     for (let i = 0; i < topK; i++) {
-      fields[i] = buildDistField(cols, rows, ranked[i].x, ranked[i].y, blockedMe);
+      let fld = fieldMap.get(ranked[i].fi);
+      if (!fld) {
+        fld = buildDistField(cols, rows, ranked[i].x, ranked[i].y, blockedMe);
+        fieldMap.set(ranked[i].fi, fld);
+      }
+      fields[i] = fld;
+    }
+
+    // Precompute pairwise exact BFS distances among topK foods
+    const pair = new Int16Array(topK * topK);
+    for (let i = 0; i < topK; i++) {
+      for (let j = 0; j < topK; j++) {
+        pair[i * topK + j] = i === j ? 0 : fields[i][ranked[j].fi];
+      }
     }
 
     let bestVal = -1e9, bestIdx = -1, secondarySum = 0;
-
     for (let i = 0; i < topK; i++) {
       const r0 = ranked[i];
       const p0 = winProbForMargin(r0.margin, isFFA);
-      // Exact Bellman discounted sum over up to 4 foods: sum_{k=0..3} P(win k) * FOOD_PTS * GAMMA^{t_k}
-      let tourVal = p0 * FOOD_PTS * gPow(r0.dMe);
+      const v0 = p0 * FOOD_PTS * gPow(r0.dMe) * (r0.drop ? 1.04 : 1.0);
+      let bestFromI = v0;
 
-      if (topK > 1 && p0 >= 0.35) {
-        let cur = i, cumD = r0.dMe, mask = 1 << i;
-        for (let hop = 0; hop < 3; hop++) {
-          let pick = -1, pickVal = 0, pickStepD = 0;
-          for (let j = 0; j < topK; j++) {
-            if (mask & (1 << j)) continue;
-            const dd = fields[cur][ranked[j].fi];
-            if (dd >= 9000 || dd > 28) continue;
-            const arr = cumD + dd;
-            const pWin = winProbForMargin(ranked[j].dOpp - arr, isFFA);
-            const v = pWin * FOOD_PTS * gPow(arr);
-            if (v > pickVal) { pickVal = v; pick = j; pickStepD = dd; }
+      if (topK > 1 && p0 >= 0.30) {
+        for (let j = 0; j < topK; j++) {
+          if (j === i) continue;
+          const d01 = pair[i * topK + j];
+          if (d01 >= 9000 || d01 > 34) continue;
+          const arr1 = r0.dMe + d01;
+          const r1 = ranked[j];
+          const p1 = winProbForMargin(r1.dOpp - arr1, isFFA);
+          const v01 = v0 + p1 * FOOD_PTS * gPow(arr1) * (r1.drop ? 1.04 : 1.0);
+          if (v01 > bestFromI) bestFromI = v01;
+
+          if (topK > 2 && p1 >= 0.30) {
+            for (let k = 0; k < topK; k++) {
+              if (k === i || k === j) continue;
+              const d12 = pair[j * topK + k];
+              if (d12 >= 9000 || d12 > 28) continue;
+              const arr2 = arr1 + d12;
+              const r2 = ranked[k];
+              const p2 = winProbForMargin(r2.dOpp - arr2, isFFA);
+              const v012 = v01 + p2 * FOOD_PTS * gPow(arr2) * (r2.drop ? 1.04 : 1.0);
+              if (v012 > bestFromI) bestFromI = v012;
+            }
           }
-          if (pick < 0) break;
-          tourVal += pickVal;
-          cumD += pickStepD;
-          mask |= (1 << pick);
-          cur = pick;
         }
       }
 
-      if (tourVal > bestVal) { bestVal = tourVal; bestIdx = i; }
+      if (bestFromI > bestVal) { bestVal = bestFromI; bestIdx = i; }
       if (r0.margin >= 1) secondarySum += p0 * FOOD_PTS * gPow(r0.dMe) * 0.04;
     }
 
+    const topN = Math.min(topK, 4);
     const topFoods = [];
-    for (let i = 0; i < Math.min(topK, 4); i++) {
+    for (let i = 0; i < topN; i++) {
+      const toNext = new Int16Array(topN);
+      for (let j = 0; j < topN; j++) toNext[j] = pair[i * topK + j];
       topFoods.push({
         x: ranked[i].x, y: ranked[i].y,
         field: fields[i],
+        toNext,
         dOpp: ranked[i].dOpp,
+        drop: ranked[i].drop,
         pWin: winProbForMargin(ranked[i].margin, isFFA)
       });
     }
 
-    if (bestIdx < 0) return { bestVal: 0, bestTarget: null, topFoods, secondarySum: 0 };
+    if (bestIdx < 0) return { bestVal: 0, bestTarget: null, topFoods, secondarySum: 0, fieldMap };
     return {
       bestVal,
       bestTarget: foods[ranked[bestIdx].f],
       topFoods,
-      secondarySum
+      secondarySum,
+      fieldMap
     };
   }
 
-  // Fast Bellman-calibrated leaf evaluation for 3-4 ply search using EXACT obstacle-aware root food distance fields!
+  // Fast Bellman-calibrated leaf evaluation for 3-5 ply search using exact obstacle-aware 2-food tours
+  // + O(1) live opponent distance lookups & zero-sum food denial in 1v1!
   function evalApexLeaf(cols, rows, players, meIdx, threat0Idx, foods, obstacles, obsGrid, stepMs, topFoods, pliesElapsed, timeLeft, oppDangerAll) {
     const me = players[meIdx];
     const N = players.length;
@@ -1547,12 +1600,22 @@
       }
       if (exits === 0) score -= deathCost * 0.94;
       else if (exits === 1 && myFF.count < 26 && !myFF.reachedTarget) score -= 280;
-      if (oppDangerAll && oppDangerAll[mIdx]) score -= 220;
+      if (pliesElapsed <= 1 && oppDangerAll && oppDangerAll[mIdx]) {
+        score -= 240;
+      } else if (N >= 3) {
+        for (let pi = 0; pi < N; pi++) {
+          if (pi === meIdx || pi === threat0Idx || !players[pi].alive || players[pi].invuln > 350) continue;
+          const oh = players[pi].body[0];
+          if (manhattan(mh.x, mh.y, oh.x, oh.y) <= 1) { score -= 420; break; }
+        }
+      }
     }
 
+    const opp = (threat0Idx >= 0 && players[threat0Idx].alive) ? players[threat0Idx] : null;
+    const oIdx = opp ? (opp.body[0].y * cols + opp.body[0].x) : -1;
+
     // Opponent chamber trap detection (exact 20% + corpse loot value!)
-    if (threat0Idx >= 0 && players[threat0Idx].alive) {
-      const opp = players[threat0Idx];
+    if (opp) {
       const oppDist = manhattan(mh.x, mh.y, opp.body[0].x, opp.body[0].y);
       if (opp.invuln <= 350 && oppDist <= 12) {
         const oppLoss = multiCrashLoss(opp.body.length);
@@ -1571,22 +1634,50 @@
       }
     }
 
-    // Bellman-consistent discounted future food value over remaining un-eaten top foods!
+    // Bellman-consistent 2-food discounted tour with LIVE opponent distance (O(1) array lookup!)
     let bestF = 0;
     if (topFoods && topFoods.length && foods.length) {
-      for (let k = 0; k < topFoods.length; k++) {
+      const kLen = topFoods.length;
+      const aliveMask = [];
+      const liveDOpp = [];
+      for (let k = 0; k < kLen; k++) {
         const tf = topFoods[k];
-        // Confirm this food wasn't already eaten during the search plies
-        let stillThere = false;
+        let present = false;
         for (let f = 0; f < foods.length; f++) {
-          if (foods[f].x === tf.x && foods[f].y === tf.y) { stillThere = true; break; }
+          if (foods[f].x === tf.x && foods[f].y === tf.y) { present = true; break; }
         }
-        if (!stillThere) continue;
+        aliveMask.push(present);
+        let dOp = Math.max(0, tf.dOpp - pliesElapsed);
+        if (opp) {
+          const dThreat = tf.field[oIdx];
+          if (N === 2) dOp = dThreat < 9000 ? dThreat : 99;
+          else if (dThreat < 9000 && dThreat < dOp) dOp = dThreat;
+        }
+        liveDOpp.push(dOp);
+      }
+      for (let k = 0; k < kLen; k++) {
+        if (!aliveMask[k]) continue;
+        const tf = topFoods[k];
         const d = tf.field[mIdx];
-        if (d >= 9000) continue;
-        const pWin = winProbForMargin(tf.dOpp - (d + pliesElapsed), isFFA);
-        const val = pWin * FOOD_PTS * gPow(d + pliesElapsed);
-        if (val > bestF) bestF = val;
+        const dOp = liveDOpp[k];
+        if (d < 9000) {
+          const p0 = winProbForMargin(dOp - d, isFFA);
+          const v0 = p0 * FOOD_PTS * gPow(d + pliesElapsed) * (tf.drop ? 1.04 : 1.0);
+          let bestPair = v0;
+          if (p0 >= 0.30 && tf.toNext) {
+            for (let j = 0; j < kLen; j++) {
+              if (j === k || !aliveMask[j]) continue;
+              const dd = tf.toNext[j];
+              if (dd >= 9000 || dd > 28) continue;
+              const arr1 = d + dd;
+              const tf1 = topFoods[j];
+              const p1 = winProbForMargin(liveDOpp[j] - arr1, isFFA);
+              const v01 = v0 + p1 * FOOD_PTS * gPow(arr1 + pliesElapsed) * (tf1.drop ? 1.04 : 1.0);
+              if (v01 > bestPair) bestPair = v01;
+            }
+          }
+          if (bestPair > bestF) bestF = bestPair;
+        }
       }
     }
     if (bestF === 0 && foods.length) {
@@ -1649,12 +1740,26 @@
     if (!opp) {
       oppMoves = [[1, 0]];
     } else if (depth >= 2) {
+      const dt = stepMs || 100;
       const oDirs = relDirs(opp.dir);
       const legal = [];
       for (let k = 0; k < 3; k++) {
         const ox = opp.body[0].x + oDirs[k][0], oy = opp.body[0].y + oDirs[k][1];
         if (ox < 0 || ox >= cols || oy < 0 || oy >= rows) continue;
-        if (opp.invuln <= (stepMs || 100) && obsGrid[oy * cols + ox]) continue;
+        if (opp.invuln <= dt) {
+          if (obsGrid[oy * cols + ox]) continue;
+          let hitBody = false;
+          for (let pi = 0; pi < N; pi++) {
+            const p = players[pi];
+            if (!p.alive || (pi !== threat0Idx && p.invuln > dt)) continue;
+            const end = hasDuplicateTail(p.body) ? p.body.length : p.body.length - 1;
+            for (let b = 0; b < end; b++) {
+              if (p.body[b].x === ox && p.body[b].y === oy) { hitBody = true; break; }
+            }
+            if (hitBody) break;
+          }
+          if (hitBody) continue;
+        }
         const dMe = manhattan(ox, oy, me.body[0].x, me.body[0].y);
         let dF = 99;
         for (let f = 0; f < foods.length; f++) { const dd = manhattan(ox, oy, foods[f].x, foods[f].y); if (dd < dF) dF = dd; }
@@ -1719,6 +1824,7 @@
     if (shieldRes) return shieldRes;
 
     const lethalMe = buildMultiLethal(cols, rows, players, meIdx, false, obstacles);
+    blockReverseCell(lethalMe, cols, rows, me);
     const blockedOpp = buildOppBlockedGrid(cols, rows, players, meIdx, obstacles);
 
     // Track up to 3 closest alive opponents
@@ -1748,11 +1854,12 @@
       }
     }
 
-    // Root Voronoi + exact Bellman 4-food tour
+    // Root Voronoi + exact 3-food Bellman tour (fields cached & reused across strategic candidates)
     const rootVor = computeMultiVoronoi(cols, rows, players, meIdx, { x: hx, y: hy }, lethalMe, blockedOpp, false);
-    const rootTour = computeMultiFoodTour(cols, rows, foods, rootVor.distMe, rootVor.distOpp, lethalMe, isFFA);
+    const rootTour = computeMultiFoodTour(cols, rows, foods, rootVor.distMe, rootVor.distOpp, lethalMe, isFFA, null);
     const rootGoal = rootTour.bestTarget;
     const topFoods = rootTour.topFoods;
+    const rootFieldMap = rootTour.fieldMap;
 
     const myDirs = relDirs(me.dir);
     const threat0 = threat0Idx >= 0 ? players[threat0Idx] : null;
@@ -1764,7 +1871,8 @@
     let intent = 'Bellman tour';
 
     if (clashRange) {
-      const searchDepth = (N <= 4 && threatDist <= 4) ? 3 : 2;
+      // 5-ply Alpha-Beta in 1v1 close combat (depth 4 + root ply), 4-ply in 3-4 snakes, 3-ply in 5-12 snakes
+      const searchDepth = (N === 2 && threatDist <= 4) ? 4 : ((N <= 4 && threatDist <= 4) ? 3 : 2);
       const oppLoss = multiCrashLoss(threat0.body.length);
       const killReward = (oppLoss * (isFFA ? 0.9 : 1.0) + 2.5) * 2000;
 
@@ -1816,11 +1924,13 @@
           if (worstVal > alpha) alpha = worstVal;
         }
       }
-      intent = (bestMove && bestMove.killLine) ? 'Cut-off kill' : (searchDepth >= 3 ? '4-ply Minimax' : '3-ply Minimax');
+      intent = (bestMove && bestMove.killLine) ? 'Cut-off kill' : ((searchDepth + 1) + '-ply Minimax');
     } else {
-      // Strategic routing: Bellman-consistent 4-food tour + Voronoi territory + time-aware safety + 2-ply dead-end check
-      const threatLikely = threat0Idx >= 0 ? predictSmartOppDir(cols, rows, players, threat0Idx, foods, obsGrid, dt) : [1, 0];
+      // Strategic routing: exact 3-food Bellman tour + board-normalized Voronoi territory + time-aware safety + 2-ply dead-end check
+      const threatLikely = threat0Idx >= 0 ? predictSmartOppDir(cols, rows, players, threat0Idx, foods, obsGrid, dt, rootFieldMap) : [1, 0];
       const cx = (cols - 1) * 0.5, cy = (rows - 1) * 0.5;
+      const boardArea = Math.max(400, cols * rows);
+      const terrNorm = 900 / boardArea; // normalizes territory value across 48x28 and 61x36 boards
       let maxOppLen = 0;
       for (let i = 0; i < N; i++) {
         if (i === meIdx) continue;
@@ -1840,6 +1950,7 @@
 
         const nextMe = sim.nextPlayers[meIdx];
         const nextLethal = buildMultiLethal(cols, rows, sim.nextPlayers, meIdx, false, obstacles);
+        const nextBlockedOpp = buildOppBlockedGrid(cols, rows, sim.nextPlayers, meIdx, obstacles);
         const relMe = buildMultiReleaseGrid(cols, rows, sim.nextPlayers, meIdx, obstacles, dt);
         const myTail = nextMe.body[nextMe.body.length - 1];
         const cap = Math.min(cols * rows, Math.max(nextMe.body.length * 2 + 24, 140));
@@ -1860,14 +1971,14 @@
           }
         }
 
-        const vor = computeMultiVoronoi(cols, rows, sim.nextPlayers, meIdx, { x: nx, y: ny }, nextLethal, blockedOpp, false);
-        const tour = computeMultiFoodTour(cols, rows, sim.nextFoods, vor.distMe, vor.distOpp, nextLethal, isFFA);
+        const vor = computeMultiVoronoi(cols, rows, sim.nextPlayers, meIdx, { x: nx, y: ny }, nextLethal, nextBlockedOpp, false);
+        const tour = computeMultiFoodTour(cols, rows, sim.nextFoods, vor.distMe, vor.distOpp, nextLethal, isFFA, rootFieldMap);
 
         let score = 0;
         if (myFF.count < nextMe.body.length && !myFF.reachedTarget) {
           score -= deathCost * 0.92 + (nextMe.body.length - myFF.count) * 260;
-        } else if (myFF.count < Math.min(nextMe.body.length * 1.2, 32) && !myFF.reachedTarget) {
-          score -= 1200;
+        } else if (myFF.count < Math.min(nextMe.body.length * 1.35, 36) && !myFF.reachedTarget) {
+          score -= 1100 + (36 - myFF.count) * 25;
         } else if (myFF.reachedTarget) {
           score += 55;
         }
@@ -1876,12 +1987,19 @@
         else if (exits === 1 && myFF.count < 26 && !myFF.reachedTarget) score -= 220;
         if (oppDangerAll[ny * cols + nx]) score -= 1800;
 
-        // Bellman-consistent sum: R_eat (if eaten now) + GAMMA * V_future(tour) + territory
-        const terrW = endgameLead ? 2.4 : 1.1;
+        // Board-normalized Voronoi territory scaled by 1/(N-1): zero-sum board control in 1v1, calibrated in 4-12P FFA
+        const allLost = tour.topFoods.length > 0 && tour.topFoods[0].pWin < 0.35;
         const foodW = endgameLead ? 0.65 : (endgameTrail ? 1.25 : 1.0);
-        score += (vor.myTerr - vor.oppTerr) * terrW;
+        if (N === 2) {
+          const terrW = terrNorm * (endgameLead ? 2.6 : (allLost ? 2.2 : 1.25));
+          score += (vor.myTerr - vor.oppTerr) * terrW;
+        } else {
+          const ffaScale = 2.0 / Math.max(2, N - 1);
+          const terrW = terrNorm * ffaScale * (endgameLead ? 2.4 : (allLost ? 1.9 : 1.05));
+          score += vor.myTerr * terrW;
+        }
         score += ((sim.mAte ? FOOD_PTS : 0) + GAMMA * (tour.bestVal + tour.secondarySum)) * foodW;
-        score -= (Math.abs(nx - cx) + Math.abs(ny - cy)) * 1.2;
+        score -= (Math.abs(nx - cx) + Math.abs(ny - cy)) * (allLost ? 2.8 : 0.9);
 
         if (!bestMove || score > bestMove.score) {
           bestMove = { dir: md, score, nx, ny, area: myFF.count, target: tour.bestTarget };
