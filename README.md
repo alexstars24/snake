@@ -30,7 +30,7 @@ A minimal dark-serif browser Snake game with exact algorithmic AI solvers for 1P
 |---|---|
 | `WASD` / `Arrows` | Steer (in 1-Human Multi, both steer Human 1; in 2-Human Multi, `WASD` = Human 1, `Arrows` = Human 2) |
 | Touch swipe / tap | Continuous swipe steers 1P or Human 1; tap canvas to start, resume, or replay |
-| `Space` / `R` | Start, pause (1P non-Timed) / Reset |
+| `Space` / `R` | Start, pause, resume, or replay / Reset |
 | `V` / `L` | Toggle AI Vision overlay / AI Lab |
 | `P` | Switch between 1P and Multiplayer |
 | Xbox controller | D-pad / stick to steer, `A` to start, `View` to reset, `LB`/`RB` to pick Human 1 or 2 |

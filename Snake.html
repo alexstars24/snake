@@ -153,6 +153,7 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2 { displa
 #clock { font-size:clamp(22px,3vh,28px); line-height:1; font-variant-numeric:lining-nums tabular-nums;
   letter-spacing:-.04em; user-select:none; color:var(--white); }
 #clock.ending { color:var(--orange); }
+#clock.paused { opacity:.45; }
 #multi-speed-readout { font-size:12px; color:#9b9991; font-variant-numeric:tabular-nums; user-select:none; }
 #multi-setup { display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:13px; color:#9b9991;
   transition:opacity .18s; }
@@ -310,6 +311,7 @@ try {
     <div class="hud-actions">
     <button id="ai-toggle-1p" class="hud-pill" type="button" aria-pressed="false" title="Toggle 1P Optimal AI (does not record personal Best)">AI</button>
     <button id="speed-1p" class="hud-pill" type="button" hidden="" title="AI playback speed">1×</button>
+    <button id="pause-1p" class="hud-pill" type="button" hidden="" title="Pause or resume (Space)">Pause</button>
     <button id="reset-1p" class="hud-pill" type="button" hidden="" title="Reset to initial screen (R)">Reset</button>
     <span class="hud-sep" aria-hidden="true"></span>
     <div class="players-switch" role="group" aria-label="Mode"><button type="button" data-switch="1">1P</button><button type="button" data-switch="2">Multi</button></div>
@@ -352,7 +354,8 @@ try {
     <div class="rules-list">
       <div class="rules-row"><b>Growth &amp; Speed</b><span>Start at Length 2 on an empty board; each yellow food adds <em>+2</em>. Speed increases in 1 cell/s steps as you grow up to the mode cap. Mode locks during a run; press <em>R</em> to reset.</span></div>
       <div class="rules-row"><b>Crashing</b><span>In Easy, Normal and Hard, hitting a wall, obstacle or your own body ends the run. Filling the entire board wins.</span></div>
-      <div class="rules-row"><b>Timed Mode</b><span>5 minutes with Hard obstacles and <em>no pause</em> (menus and switching tabs still use time). Crashes keep your length and revive after <em>5 seconds</em>; a preview outline with a solid directional head appears 3 seconds before revival.</span></div>
+      <div class="rules-row"><b>Timed Mode</b><span>5 minutes with Hard obstacles. Crashes keep your length and revive after <em>5 seconds</em>; a preview outline with a solid directional head appears 3 seconds before revival.</span></div>
+      <div class="rules-row"><b>Pause</b><span>All 1P modes (including Timed) can be paused with <em>Space</em> or the <em>Pause</em> button, and auto-pause when opening menus or switching tabs.</span></div>
       <div class="rules-row"><b>Obstacles</b><span>1–3 cell groups build up gradually, then stay in range by rotating over time (each lasts ≥ 20s, ~1 min average). They never spawn on food, your body, or within 10 grid steps (horizontal + vertical) of your head.</span></div>
       <div class="rules-row"><b>1P AI &amp; Best</b><span>Click <em>AI</em> to watch the solver play and cycle speed (<em>1× / 2× / 5× / 15×</em>). Easy uses an exact Hamiltonian cycle with safe shortcuts; obstacle modes use time-aware tail-safe search. Enabling AI at any point prevents overwriting your personal Best.</span></div>
     </div>
@@ -361,7 +364,7 @@ try {
     <h2>Controls</h2>
     <div class="shortcuts">
       <p><kbd>Arrows / WASD</kbd>Steer (or swipe on touch)</p>
-      <p><kbd>Space / Tap</kbd>Start, pause (not Timed)</p>
+      <p><kbd>Space / Tap</kbd>Start, pause / resume</p>
       <p><kbd>R</kbd>Reset without starting</p>
       <p><kbd>V / L</kbd>AI overlay / AI Lab</p>
       <p><kbd>F / Tab</kbd>Fullscreen / settings</p>
@@ -407,6 +410,7 @@ try {
     </div>
     <div id="actions" class="hud-actions">
       <button id="speed-multi" class="hud-pill" type="button" hidden="" title="AI spectator speed">1×</button>
+      <button id="pause-multi" class="hud-pill" type="button" hidden="" title="Pause or resume (Space)">Pause</button>
       <button id="reset-multi" class="hud-pill" type="button" hidden="" title="Reset match to initial screen (R)">Reset</button>
       <span class="hud-sep" id="multi-act-sep" aria-hidden="true" hidden=""></span>
       <div class="players-switch" role="group" aria-label="Mode"><button type="button" data-switch="1">1P</button><button type="button" data-switch="2">Multi</button></div>
@@ -432,7 +436,7 @@ try {
 <dialog id="help2" aria-labelledby="help-title2">
   <div class="settings-heading"><h1 id="help-title2">Multiplayer Rules</h1><button id="help-close2" type="button" aria-label="Close rules">×</button></div>
   <div class="rules-facts">
-    <div class="rules-fact"><span>Match</span><strong>3–180 min · No pause</strong></div>
+    <div class="rules-fact"><span>Match</span><strong>3–180 min · Pausable</strong></div>
     <div class="rules-fact"><span>Speed ramp</span><strong>10 → 14 cells/s</strong></div>
     <div class="rules-fact"><span>Crash loss</span><strong>20% (min 2)</strong></div>
     <div class="rules-fact"><span>Respawn</span><strong>3s wait · 2s shield</strong></div>
@@ -441,7 +445,7 @@ try {
     <h2>Match &amp; Board</h2>
     <div class="rules-list">
       <div class="rules-row"><b>Players</b><span><em>2 to 12 snakes</em> share one board: 0–2 humans plus AI. Set Humans, AI, Obstacles and Time in the top bar, and click any AI card badge to change its tier before starting.</span></div>
-      <div class="rules-row"><b>Winning</b><span>Configurable <em>3 to 180 minutes</em> (default 3m) after a 3-second countdown, with <em>no pause</em> (menus and tab switches count). Longest snake at 0:00 wins; tied top lengths draw. All-AI matches can speed up (<em>1×–15×</em>).</span></div>
+      <div class="rules-row"><b>Winning</b><span>Configurable <em>3 to 180 minutes</em> (default 3m) after a 3-second countdown. Longest snake at 0:00 wins; tied top lengths draw. Press <em>Space</em> or <em>Pause</em> anytime to pause (menus and tab switches auto-pause). All-AI matches can speed up (<em>1×–15×</em>).</span></div>
       <div class="rules-row"><b>Food &amp; Speed</b><span>All start at Length 2; each food adds <em>+2</em>. Speed rises steadily from 10 to 14 cells/s across the match (+1 every 20% of match time). Up to 4 foods spawn in 2-snake matches (scaling up to 14); food never expires on its own, and the last food is replaced immediately.</span></div>
       <div class="rules-row"><b>Obstacles</b><span>Optional <em>0–40</em> rotating groups (1–3 cells). New groups always spawn at least 10 steps from every alive head, avoiding snakes and food.</span></div>
     </div>
@@ -477,7 +481,7 @@ try {
       <p><kbd>WASD / Arrows</kbd>P1 / P2 (both steer P1 if 1 human)</p>
       <p><kbd>Touch</kbd>Swipe steers P1 · tap starts / replays</p>
       <p><kbd>Xbox Pad</kbd>D-pad / stick, A start, View reset, LB/RB slot</p>
-      <p><kbd>Space / R</kbd>Start, replay / reset match</p>
+      <p><kbd>Space / R</kbd>Start, pause, replay / reset</p>
       <p><kbd>V / L</kbd>AI overlay / AI Lab</p>
       <p><kbd>F / Tab / M</kbd>Fullscreen / settings / music</p>
       <p><kbd>− + / P / ?</kbd>Volume / switch to 1P / this panel</p>
@@ -711,6 +715,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   const ctx = canvas.getContext('2d');
   const aiToggleBtn = document.getElementById('ai-toggle-1p');
   const speedBtn = document.getElementById('speed-1p');
+  const pauseBtn1 = document.getElementById('pause-1p');
   const resetBtn1 = document.getElementById('reset-1p');
   const labBtn1 = document.getElementById('lab-button1');
   let ai1P = false, aiAssisted = false, aiSpeedIdx = 0;
@@ -754,7 +759,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   let pausedPhase = 'running';
   const reducedMotion = !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const activePlay = () => state==='running' || state==='respawning';
-  const canPause = () => difficulty!==timedMode;
+  const canPause = () => true;
   const canChangeMode = () => state==='ready' || state==='over' || state==='won';
   let selectedSetting = 0, resumeAfterSettings = false, previousSettingState = 'ready';
   let resumeAfterHelp = false;
@@ -966,8 +971,18 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     aiToggleBtn.textContent = ai1P ? 'AI · On' : 'AI';
     speedBtn.hidden = !ai1P;
     speedBtn.textContent = aiSpeeds[aiSpeedIdx] + '×';
+    const pausable = activePlay() || state === 'paused';
+    pauseBtn1.hidden = !pausable;
+    pauseBtn1.textContent = state === 'paused' ? 'Resume' : 'Pause';
+    pauseBtn1.classList.toggle('accent', state === 'paused');
     resetBtn1.hidden = state === 'ready';
   }
+  pauseBtn1.addEventListener('click', () => {
+    pauseBtn1.blur();
+    audio.unlock();
+    if (activePlay()) setState('paused');
+    else if (state === 'paused') setState(pausedPhase);
+  });
   aiToggleBtn.addEventListener('click', () => {
     aiToggleBtn.blur();
     ai1P = !ai1P;
@@ -1279,7 +1294,16 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       ctx.textAlign='center'; ctx.textBaseline='middle';
       ctx.fillText(String(seconds),g.x+g.width/2,g.y+g.height/2);
     }
-    if (state === 'over') {
+    if (state === 'paused') {
+      const cx = g.x + g.width / 2, cy = g.y + g.height / 2;
+      ctx.globalAlpha = .92; ctx.fillStyle = palette.white;
+      ctx.font = 'normal ' + Math.round(Math.min(40, cell * 2.2)) + 'px Georgia,"Times New Roman",serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('Paused', cx, cy - cell * .7);
+      ctx.globalAlpha = .58;
+      ctx.font = 'normal ' + Math.round(Math.min(18, cell * 1.0)) + 'px Georgia,"Times New Roman",serif';
+      ctx.fillText('Space or tap to resume', cx, cy + cell * 1.4);
+    } else if (state === 'over') {
       const p=snake[0], x=g.x+p.x*cell, y=g.y+p.y*cell;
       ctx.globalAlpha = .9; ctx.strokeStyle = palette.white; ctx.lineWidth=1;
       ctx.strokeRect(x-2,y-2,cell+4,cell+4);
@@ -1592,6 +1616,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   const timeDecBtn = document.getElementById('time-dec');
   const timeIncBtn = document.getElementById('time-inc');
   const timeValEl = document.getElementById('multi-time-val');
+  const pauseBtn2 = document.getElementById('pause-multi');
   const resetBtn2 = document.getElementById('reset-multi');
   const speedBtn = document.getElementById('speed-multi');
   const multiActSep = document.getElementById('multi-act-sep');
@@ -1801,7 +1826,23 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     finish() { this.effect([67,72,76,79].map((midi,i) => [midi,i*.09,.24,.07,'sine'])); }
   }
   const audio = new AudioEngine();
-  function setState(value) { state = value; audio.sync(); }
+  let pausedPhase = 'running', resumeAfterSettings = false, resumeAfterHelp = false;
+  const activePlay = () => state === 'running' || state === 'countdown';
+  function setState(value) {
+    if (value === 'paused' && activePlay()) pausedPhase = state;
+    state = value;
+    audio.sync();
+  }
+  function togglePause() {
+    if (activePlay()) setState('paused');
+    else if (state === 'paused') setState(pausedPhase);
+  }
+  function autoPause() {
+    if (!isActive()) return;
+    resumeAfterSettings = false; resumeAfterHelp = false;
+    if (activePlay()) setState('paused');
+    audio.sync();
+  }
 
   function canEditRoster() { return state === 'ready' || state === 'over'; }
 
@@ -1896,8 +1937,14 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   }
   timeDecBtn.addEventListener('click', () => { timeDecBtn.blur(); stepMatchMinutes(-1); });
   timeIncBtn.addEventListener('click', () => { timeIncBtn.blur(); stepMatchMinutes(1); });
+  pauseBtn2.addEventListener('click', () => {
+    pauseBtn2.blur();
+    audio.unlock();
+    togglePause();
+  });
   resetBtn2.addEventListener('click', () => {
     resetBtn2.blur();
+    resumeAfterSettings = false; resumeAfterHelp = false;
     if (settings.open) settings.close();
     if (help.open) help.close();
     reset();
@@ -2039,6 +2086,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     audio.unlock();
     if (state === 'ready') startCountdown();
     else if (state === 'over') { reset(); startCountdown(); }
+    else if (activePlay() || state === 'paused') togglePause();
   }
   function startCountdown() { countdownLeft = COUNTDOWN_MS; lastCountSecond = 0; setState('countdown'); }
 
@@ -2349,9 +2397,11 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       }
       if (stepBudget <= 0) accumulator = 0;
     }
-    for (const p of players) {
-      if (p.ghost) { p.ghost.age += elapsed; if (p.ghost.age > 600) p.ghost = null; }
-      if (p.crashPop) { p.crashPop.age += elapsed; if (p.crashPop.age > 850) p.crashPop = null; }
+    if (state !== 'paused') {
+      for (const p of players) {
+        if (p.ghost) { p.ghost.age += elapsed; if (p.ghost.age > 600) p.ghost = null; }
+        if (p.crashPop) { p.crashPop.age += elapsed; if (p.crashPop.age > 850) p.crashPop = null; }
+      }
     }
     updateHud(); draw(); requestAnimationFrame(frame);
   }
@@ -2361,15 +2411,20 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     const locked = !canEditRoster();
     renderSwitch(locked);
     const hideReset = state === 'ready';
+    const hidePause = !(activePlay() || state === 'paused');
+    const isPaused = state === 'paused';
     const hideSpeed = !allAI();
     const speedTxt = aiSpeeds[multiSpeedIdx] + '×';
-    const setupSig = `${locked}|${hideReset}|${hideSpeed}|${speedTxt}|${humanCount}|${aiTiers.length}|${obstacleCount}|${matchMinutes}`;
+    const setupSig = `${locked}|${hideReset}|${hidePause}|${isPaused}|${hideSpeed}|${speedTxt}|${humanCount}|${aiTiers.length}|${obstacleCount}|${matchMinutes}`;
     if (setupSig !== lastSetupSig) {
       lastSetupSig = setupSig;
       resetBtn2.hidden = hideReset;
+      pauseBtn2.hidden = hidePause;
+      pauseBtn2.textContent = isPaused ? 'Resume' : 'Pause';
+      pauseBtn2.classList.toggle('accent', isPaused);
       speedBtn.hidden = hideSpeed;
       speedBtn.textContent = speedTxt;
-      multiActSep.hidden = hideReset && hideSpeed;
+      multiActSep.hidden = hideReset && hidePause && hideSpeed;
       setupEl.classList.toggle('is-locked', locked);
       setupEl.title = locked ? 'Finish or reset this match to change match settings' : '';
       humanBtns.forEach(b => {
@@ -2395,10 +2450,12 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     const seconds = Math.ceil(timeLeft / 1000);
     const clock = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
     if (clockEl.textContent !== clock) clockEl.textContent = clock;
-    clockEl.classList.toggle('ending', state === 'running' && seconds <= 15);
+    clockEl.classList.toggle('ending', (state === 'running' || (state === 'paused' && pausedPhase === 'running')) && seconds <= 15);
+    clockEl.classList.toggle('paused', state === 'paused');
 
     let maxLen = START_LENGTH;
-    if (state === 'running' || state === 'over') {
+    const isMatchLive = state === 'running' || state === 'over' || (state === 'paused' && pausedPhase === 'running');
+    if (isMatchLive) {
       for (const p of players) {
         const l = p.alive ? p.body.length : p.nextLength;
         if (l > maxLen) maxLen = l;
@@ -2412,23 +2469,24 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       const len = String(curLen);
       if (u.lenText !== len) { u.len.textContent = len; u.lenText = len; }
       let st = '', cls = 'm-status';
+      const frozenRun = state === 'running' || (state === 'paused' && pausedPhase === 'running');
       if (!p.alive) {
         const sec = Math.max(1, Math.ceil(p.respawnIn / 1000));
         st = p.lastHeadOn ? ('Head-on · ' + sec + 's') : (p.lastLoss > 0 ? ('−' + p.lastLoss + ' · Respawn ' + sec + 's') : ('Respawn ' + sec + 's'));
         cls = 'm-status is-dead';
-      } else if (p.invuln > 0 && state === 'running') {
+      } else if (p.invuln > 0 && frozenRun) {
         st = 'Protected';
         cls = 'm-status is-shield';
       } else if (padSeats.has(i)) {
         st = 'Gamepad';
-      } else if (state === 'running' && !isHumanRole(p.role)) {
+      } else if (frozenRun && !isHumanRole(p.role)) {
         st = p.intent || '';
       }
       if (u.statusText !== st) { u.status.textContent = st; u.statusText = st; }
       if (u.statusCls !== cls) { u.status.className = cls; u.statusCls = cls; }
       const dim = !p.alive;
       if (u.dim !== dim) { u.card.classList.toggle('dim', dim); u.dim = dim; }
-      const leading = (state === 'running' || state === 'over') && maxLen > START_LENGTH && curLen === maxLen;
+      const leading = isMatchLive && maxLen > START_LENGTH && curLen === maxLen;
       if (u.leading !== leading) { u.card.classList.toggle('leading', leading); u.leading = leading; }
     });
   }
@@ -2531,7 +2589,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       window.SnakeAI.drawMultiOverlay(ctx, g, cols, rows, lastBoardVoronoi, lastAIDebugs, COLORS, window.snakeLabState.overlay);
     }
 
-    const dim = state==='over' ? .58 : 1;
+    const dim = state === 'paused' ? .43 : (state === 'over' ? .58 : 1);
     const inset = Math.max(1, cell * .085);
     for (const obstacle of obstacles) {
       const fading = Math.min(1, (matchTime - obstacle.born) / 200, (obstacle.expires - matchTime) / 350);
@@ -2554,12 +2612,13 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
         ctx.strokeRect(fx - 2, fy - 2, fs + 4, fs + 4);
       }
     }
-    const t = state==='running' ? Math.min(1,accumulator/stepInterval()) : 1;
+    const frozenRun = state === 'running' || (state === 'paused' && pausedPhase === 'running');
+    const t = frozenRun ? Math.min(1,accumulator/stepInterval()) : 1;
     players.forEach((p,i) => {
       const col = COLORS[i % COLORS.length];
       if (p.ghost) drawSnake(p.ghost.body,p.ghost.prevTail,p.ghost.dir,1,col,dim*.6*(1-p.ghost.age/600));
       if (p.alive) {
-        const blink = p.invuln>0 && state==='running' ? (Math.floor(p.invuln/120)%2 ? .35 : .7) : 1;
+        const blink = p.invuln>0 && frozenRun ? (Math.floor(p.invuln/120)%2 ? .35 : .7) : 1;
         drawSnake(p.body,p.prevTail,p.dir,p.moved ? t : 1,col,dim*blink);
       } else if (p.plan) drawPreview(p,col);
     });
@@ -2592,6 +2651,9 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       text('Click AI tier badges above to change difficulty · R reset · V overlay · L Lab',cx,cy+cell*4.2,Math.min(15,cell*.85),palette.white,.42);
     } else if (state === 'countdown') {
       text(String(Math.max(1,Math.ceil(countdownLeft/1000))),cx,cy,Math.min(96,cell*5),palette.white,.8);
+    } else if (state === 'paused') {
+      text('Paused',cx,cy-cell*.8,Math.min(40,cell*2.2),palette.white,.92);
+      text('Space or tap to resume · R to reset',cx,cy+cell*1.5,Math.min(18,cell*1.0),palette.white,.58);
     } else if (state === 'over') {
       text(resultText,cx,cy-cell,Math.min(36,cell*2.0),winnerColor,1);
       text('Space or tap to play again',cx,cy+cell*1.8,Math.min(22,cell*1.3),palette.white,.6);
@@ -2630,18 +2692,32 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   };
   function openSettings() {
     if (settings.open) return;
-    if (help.open) help.close();
+    resumeAfterSettings = activePlay() || (help.open && resumeAfterHelp);
+    if (help.open) { resumeAfterHelp = false; help.close(); }
+    if (activePlay()) setState('paused');
     audio.unlock(); selectedSetting = 0; settings.showModal(); selectSetting(0);
   }
   function openHelp() {
     if (help.open) return;
-    if (settings.open) settings.close();
+    resumeAfterHelp = activePlay() || (settings.open && resumeAfterSettings);
+    if (settings.open) { resumeAfterSettings = false; settings.close(); }
+    if (activePlay()) setState('paused');
     audio.unlock(); help.showModal(); document.getElementById('help-close2').focus({preventScroll:true});
   }
   document.getElementById('settings-button2').addEventListener('click',openSettings);
   document.getElementById('settings-close2').addEventListener('click',() => settings.close());
   document.getElementById('help-button2').addEventListener('click',openHelp);
   document.getElementById('help-close2').addEventListener('click',() => help.close());
+  help.addEventListener('close', () => {
+    if (resumeAfterHelp && !document.hidden && document.hasFocus() && state === 'paused') setState(pausedPhase);
+    resumeAfterHelp = false;
+  });
+  help.addEventListener('cancel', () => { resumeAfterHelp = false; });
+  settings.addEventListener('close', () => {
+    if (resumeAfterSettings && !document.hidden && document.hasFocus() && state === 'paused') setState(pausedPhase);
+    resumeAfterSettings = false;
+  });
+  settings.addEventListener('cancel', () => { resumeAfterSettings = false; });
   settingRows.forEach((row,index) => row.addEventListener('click',() => { selectSetting(index); changeSetting(1); }));
   async function toggleFullscreen() {
     try {
@@ -2685,7 +2761,16 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       startOrRestart();
       return;
     }
-    if (key === 'r' || event.code === 'KeyR') { event.preventDefault(); if (!event.repeat) reset(); return; }
+    if (key === 'r' || event.code === 'KeyR') {
+      event.preventDefault();
+      if (!event.repeat) {
+        resumeAfterSettings = false; resumeAfterHelp = false;
+        if (settings.open) settings.close();
+        if (help.open) help.close();
+        reset();
+      }
+      return;
+    }
     if (wasdMap[event.code]) {
       const idx = roster.indexOf('human-wasd');
       if (idx >= 0) {
@@ -2729,11 +2814,12 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     canvas.addEventListener('touchend', () => {
       if (!tracking || !isActive()) return;
       tracking = false;
-      if (!swiped && (state === 'ready' || state === 'over')) startOrRestart();
+      if (!swiped && (state === 'ready' || state === 'over' || state === 'paused')) startOrRestart();
     }, { passive: true });
     canvas.addEventListener('touchcancel', () => { tracking = false; }, { passive: true });
   }
-  document.addEventListener('visibilitychange',() => audio.sync());
+  window.addEventListener('blur', autoPause);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) autoPause(); else audio.sync(); });
   document.addEventListener('fullscreenchange',resize);
   addEventListener('resize', resize);
   renderSettings();

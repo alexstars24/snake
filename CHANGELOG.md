@@ -1,5 +1,6 @@
 # CHANGELOG.md
 
+- 2026-12-07 · Antigravity · Enabled pause/resume across all modes (`1P Easy/Normal/Hard/Timed` and `Multiplayer`) via `Space`, visible `Pause`/`Resume` HUD buttons, touch tap-to-resume, Xbox `A`/`Menu`, and auto-pause on Settings/Rules/window blur/tab switch, freezing clocks, respawns, and smooth sub-cell positions cleanly.
 - 2026-12-07 · Antigravity · Added configurable Multiplayer match duration (`3–180` min via `Time −/+` stepper in `#multi-setup`, persisted in `localStorage`, with proportional `10→14` cells/s speed ramp) and updated `Multiplayer Rules`, `README.md`, and `AGENTS.md`.
 - 2026-12-07 · Antigravity · Expanded and structured `1P Rules` and `Multiplayer Rules` dialogs in `Snake.html` into clear headed sections with a visual 20% crash-penalty scale strip, explicit 2-snake vs 3+ snake corpse-food drop rules, shield/wall/head-on details, and full controls reference.
 - 2026-12-07 · Antigravity · Added corpse-food drops in `3+` snake Multiplayer matches (`1` food per `2` length lost, evenly spaced along the fallen snake's body with a subtle yellow halo frame; disabled in `2`-snake matches) across `Snake.html`, `ai-engine.js` Arena, `README.md`, and `AGENTS.md`.
