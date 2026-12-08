@@ -390,7 +390,7 @@ try {
     <p><b>AI tiers.</b> Four distinct levels: <b>Easy</b> (~200 ms reaction lag to cut-offs, loose target lock and overshoots), <b>Medium</b> (~100 ms cut-off lag, local nearest-food chase + small pocket filter), <b>Hard</b> (0 ms reflex, global BFS + flood-fill + head-on avoidance), and <b>Optimal</b> (multi-snake Voronoi + 2-food chaining + 2-ply clash Minimax + chamber cut-offs + invulnerability rush).</p>
     <p><b>Winning.</b> A match lasts 3 minutes, after a 3-second countdown. When time is up the longest snake wins; tied top lengths are a draw. There is no pause: menus and switching windows count toward the limit.</p>
     <p><b>Food.</b> Up to 4 foods in 2-snake matches (scaling up to 14 with more snakes). Food never disappears by itself, and the last one is replaced immediately.</p>
-    <p><b>Crashing.</b> Hitting a wall, obstacle, your own body or another snake costs 10 length (never below 2). You revive after 3 seconds as an outline and are protected for 2 seconds. Protected snakes pass through snakes and obstacles, while walls still kill. If two or more heads enter the same cell, all colliding snakes revive without losing length.</p>
+    <p><b>Crashing.</b> Hitting a wall, obstacle, your own body or another snake costs 20% of your length (2 per 10 length, min 2, never below 2 — e.g. −2 under 20, −4 in the 20s, −6 in the 30s). You revive after 3 seconds as an outline and are protected for 2 seconds. Protected snakes pass through snakes and obstacles, while walls still kill. If two or more heads enter the same cell, all colliding snakes revive without losing length.</p>
     <p><b>Controller.</b> Xbox controllers steer active Human slots (D-pad or left stick, A/Menu starts, View resets, LB/RB picks Human 1 or Human 2).</p>
   </div>
   <div class="shortcuts">
@@ -1528,7 +1528,8 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   const CONFIG_STORAGE = 'snake-multi-config-v1';
   const START_SPEED = 10, MAX_SPEED = 14;
   const GAME_MS = 180000, COUNTDOWN_MS = 3000, RESPAWN_MS = 3000, INVULN_MS = 2000;
-  const START_LENGTH = 2, GROWTH = 2, PENALTY = 10, FOOD_DELAY = [2000,5000];
+  const START_LENGTH = 2, GROWTH = 2, FOOD_DELAY = [2000,5000];
+  const crashPenalty = len => Math.min(len - START_LENGTH, Math.max(2, Math.floor(len / 10) * 2));
   const OBSTACLE_CLEARANCE = 10, OBSTACLE_MIN_LIFE = 20000, OBSTACLE_MEAN_LIFE = 60000;
   const obstacleShapes = [
     [[[0,0]]],
@@ -1807,7 +1808,8 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   function makePlayer(id, x, y, dir, role) {
     const tail = { x:x-dir[0], y:y-dir[1] };
     return { id, role, dir, turns:[], body:[{x,y},tail], prevTail:{...tail}, moved:false, alive:true,
-      invuln:0, respawnIn:0, plan:null, ghost:null, nextLength:START_LENGTH, intent:'', latencyMs:0 };
+      invuln:0, respawnIn:0, plan:null, ghost:null, crashPop:null, lastLoss:0, lastHeadOn:false,
+      nextLength:START_LENGTH, intent:'', latencyMs:0 };
   }
 
   function maxFoodsFor(n) { return n <= 2 ? 4 : Math.min(14, n + 2); }
@@ -2001,10 +2003,19 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     p.alive = true; p.invuln = INVULN_MS; p.plan = null;
     audio.revive();
   }
-  function killSnake(p, length) {
+  function killSnake(p, isHeadOn) {
+    const loss = isHeadOn ? 0 : crashPenalty(p.body.length);
+    const head = p.body[0];
     p.ghost = { body:p.body.map(c => ({...c})), prevTail:{...p.prevTail}, dir:p.dir, age:0 };
+    p.crashPop = {
+      x: Math.max(0, Math.min(cols - 1, head.x)),
+      y: Math.max(0, Math.min(rows - 1, head.y)),
+      label: loss > 0 ? ('−' + loss) : '0',
+      age: 0
+    };
     p.alive = false; p.respawnIn = RESPAWN_MS; p.plan = null; p.turns = [];
-    p.nextLength = length;
+    p.lastLoss = loss; p.lastHeadOn = isHeadOn;
+    p.nextLength = Math.max(START_LENGTH, p.body.length - loss);
   }
 
   function step(stepMs) {
@@ -2065,7 +2076,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       const p = a.p;
       if (deaths[i]) {
         anyDeath = true;
-        killSnake(p, headOn[i] ? p.body.length : Math.max(START_LENGTH,p.body.length-PENALTY));
+        killSnake(p, headOn[i]);
         continue;
       }
       p.body.unshift(a.head); p.moved = true;
@@ -2203,7 +2214,10 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       }
       if (stepBudget <= 0) accumulator = 0;
     }
-    for (const p of players) if (p.ghost) { p.ghost.age += elapsed; if (p.ghost.age > 600) p.ghost = null; }
+    for (const p of players) {
+      if (p.ghost) { p.ghost.age += elapsed; if (p.ghost.age > 600) p.ghost = null; }
+      if (p.crashPop) { p.crashPop.age += elapsed; if (p.crashPop.age > 850) p.crashPop = null; }
+    }
     updateHud(); draw(); requestAnimationFrame(frame);
   }
 
@@ -2261,7 +2275,8 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       if (u.lenText !== len) { u.len.textContent = len; u.lenText = len; }
       let st = '', cls = 'm-status';
       if (!p.alive) {
-        st = 'Respawn ' + Math.max(1, Math.ceil(p.respawnIn / 1000)) + 's';
+        const sec = Math.max(1, Math.ceil(p.respawnIn / 1000));
+        st = p.lastHeadOn ? ('Head-on · ' + sec + 's') : (p.lastLoss > 0 ? ('−' + p.lastLoss + ' · Respawn ' + sec + 's') : ('Respawn ' + sec + 's'));
         cls = 'm-status is-dead';
       } else if (p.invuln > 0 && state === 'running') {
         st = 'Protected';
@@ -2402,6 +2417,25 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
         const blink = p.invuln>0 && state==='running' ? (Math.floor(p.invuln/120)%2 ? .35 : .7) : 1;
         drawSnake(p.body,p.prevTail,p.dir,p.moved ? t : 1,col,dim*blink);
       } else if (p.plan) drawPreview(p,col);
+    });
+    players.forEach((p,i) => {
+      if (!p.crashPop) return;
+      const col = COLORS[i % COLORS.length];
+      const prog = Math.min(1, p.crashPop.age / 850);
+      const ease = 1 - (1 - prog) * (1 - prog);
+      const alpha = dim * (prog < .35 ? .95 : .95 * (1 - (prog - .35) / .65));
+      const px = Math.max(g.x + cell * 1.1, Math.min(g.x + g.width - cell * 1.1, g.x + (p.crashPop.x + .5) * cell));
+      const py = Math.max(g.y + cell * .9, g.y + (p.crashPop.y + .5) * cell - cell * 1.4 * ease);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, alpha);
+      ctx.font = 'normal ' + Math.max(12, Math.round(cell * .95)) + 'px Georgia,"Times New Roman",serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = Math.max(2.5, cell * .18); ctx.lineJoin = 'round';
+      ctx.strokeStyle = palette.board;
+      ctx.strokeText(p.crashPop.label, px, py);
+      ctx.fillStyle = col;
+      ctx.fillText(p.crashPop.label, px, py);
+      ctx.restore();
     });
     const cx = g.x+g.width/2, cy = g.y+g.height/2;
     if (state === 'ready') {

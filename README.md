@@ -13,7 +13,7 @@ A minimal dark-serif browser Snake game with exact algorithmic AI solvers for 1P
 
 ### Multiplayer (`2–12` Snakes)
 - **Flexible roster:** `0–2` human players plus `0` or more AI snakes (at least `2` snakes total).
-- **Match rules:** 3-minute timed match ramping steadily from `10` to `14` cells/s, configurable dynamic obstacles (`0–40` groups, 10-step head clearance), `-10` length penalty + 3 s respawn + 2 s protection on crash (protected snakes pass through snakes and obstacles; only walls kill), and `0` penalty on head-on collisions.
+- **Match rules:** 3-minute timed match ramping steadily from `10` to `14` cells/s, configurable dynamic obstacles (`0–40` groups, 10-step head clearance), `20%` length penalty on crash (`2` per `10` length, min `2`, floor `2`) + 3 s respawn + 2 s protection (protected snakes pass through snakes and obstacles; only walls kill), and `0` penalty on head-on collisions.
 - **Four calibrated AI tiers:**
   - `Easy`: ~200 ms reaction lag to cut-offs, loose target lock, and turn overshoot.
   - `Medium`: ~100 ms cut-off lag, local Manhattan nearest-food chase, and small-pocket filtering.

@@ -1585,7 +1585,8 @@
         if (dead[i]) {
           deaths[i]++;
           p.alive = false; p.respawnIn = 3000;
-          p.nextLength = headOn[i] ? p.body.length : Math.max(2, p.body.length - 10);
+          const loss = Math.max(2, Math.floor(p.body.length / 10) * 2);
+          p.nextLength = headOn[i] ? p.body.length : Math.max(2, p.body.length - loss);
         } else {
           p.body.unshift(a.head);
           if (a.eating >= 0 && !eatenIndices.has(a.eating)) {
