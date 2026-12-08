@@ -38,6 +38,15 @@ A minimal dark-serif browser Snake game with exact algorithmic AI solvers for 1P
 | `P` | Switch between 1P and Multiplayer |
 | Xbox controller | D-pad / stick to steer, `A` to start, `View` to reset, `LB`/`RB` to pick Human 1 or 2 |
 
+## Project Structure
+
+- `Snake.html` — entry markup (`index.html` redirects to it on GitHub Pages)
+- `styles.css` — dark-serif UI styling
+- `shared.js` — shared Web Audio engine, offscreen board grid cache, batched obstacle renderer, tooltips, and typed-array respawn planner
+- `ai-engine.js` — 1P & Multiplayer AI solvers, Vision overlays, and headless Arena benchmarks
+- `game-1p.js` / `game-multi.js` — 1P and 2–12 snake Multiplayer loops (active-only animation loops)
+- `ai-lab.js` — mode switcher and AI Lab telemetry / Arena drawer
+
 ## Run Locally
 
 Open `Snake.html` directly in any modern browser (`file://`), or serve the folder with any static file server.
