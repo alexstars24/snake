@@ -166,7 +166,12 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2 { displa
 .setup-group button.active { color:var(--white); border-bottom:1px solid var(--white); cursor:default; }
 .setup-group button:disabled:not(.active) { opacity:.4; cursor:default; }
 .setup-count { min-width:1.4em; text-align:center; color:var(--white); font-variant-numeric:tabular-nums; }
-.setup-count.setup-time { min-width:2.6em; }
+.setup-num { width:2.1em; padding:0 1px 1px; border:0; border-bottom:1px solid var(--line); background:transparent;
+  color:var(--white); text-align:right; font:13px Georgia,"Times New Roman",serif; font-variant-numeric:tabular-nums; outline:0; }
+.setup-num:hover:not(:disabled) { border-bottom-color:#8c8a82; }
+.setup-num:focus { border-bottom-color:var(--white); }
+.setup-num:disabled { border-bottom-color:transparent; cursor:default; }
+.setup-unit { margin-left:-4px; color:#9b9991; }
 .setup-slider { width:78px; height:16px; margin:0; appearance:none; background:transparent; cursor:pointer; vertical-align:middle; }
 .setup-slider::-webkit-slider-runnable-track { height:2px; background:#62625c; }
 .setup-slider::-moz-range-track { height:2px; background:#62625c; }
@@ -403,9 +408,8 @@ try {
       <span class="hud-sep" aria-hidden="true"></span>
       <div class="setup-group" role="group" aria-label="Match duration">
         <span class="setup-label">Time</span>
-        <button id="time-dec" type="button" aria-label="Decrease match duration">−</button>
-        <output id="multi-time-val" class="setup-count setup-time">3m</output>
-        <button id="time-inc" type="button" aria-label="Increase match duration">+</button>
+        <input id="multi-time" class="setup-slider" type="range" min="1" max="60" step="1" value="3" aria-label="Match duration in minutes">
+        <input id="multi-time-num" class="setup-num" type="text" inputmode="numeric" maxlength="2" value="3" aria-label="Minutes" title="Drag slider or type 1–60 minutes"><span class="setup-unit">m</span>
       </div>
     </div>
     <div id="actions" class="hud-actions">
@@ -436,7 +440,7 @@ try {
 <dialog id="help2" aria-labelledby="help-title2">
   <div class="settings-heading"><h1 id="help-title2">Multiplayer Rules</h1><button id="help-close2" type="button" aria-label="Close rules">×</button></div>
   <div class="rules-facts">
-    <div class="rules-fact"><span>Match</span><strong>3–180 min · Pausable</strong></div>
+    <div class="rules-fact"><span>Match</span><strong>1–60 min · Pausable</strong></div>
     <div class="rules-fact"><span>Speed ramp</span><strong>10 → 14 cells/s</strong></div>
     <div class="rules-fact"><span>Crash loss</span><strong>20% (min 2)</strong></div>
     <div class="rules-fact"><span>Respawn</span><strong>3s wait · 2s shield</strong></div>
@@ -445,7 +449,7 @@ try {
     <h2>Match &amp; Board</h2>
     <div class="rules-list">
       <div class="rules-row"><b>Players</b><span><em>2 to 12 snakes</em> share one board: 0–2 humans plus AI. Set Humans, AI, Obstacles and Time in the top bar, and click any AI card badge to change its tier before starting.</span></div>
-      <div class="rules-row"><b>Winning</b><span>Configurable <em>3 to 180 minutes</em> (default 3m) after a 3-second countdown. Longest snake at 0:00 wins; tied top lengths draw. Press <em>Space</em> or <em>Pause</em> anytime to pause (menus and tab switches auto-pause). All-AI matches can speed up (<em>1×–15×</em>).</span></div>
+      <div class="rules-row"><b>Winning</b><span>Configurable <em>1 to 60 minutes</em> (default 3m; drag the slider or type any minute) after a 3-second countdown. Longest snake at 0:00 wins; tied top lengths draw. Press <em>Space</em> or <em>Pause</em> anytime to pause (menus and tab switches auto-pause). All-AI matches can speed up (<em>1×–15×</em>).</span></div>
       <div class="rules-row"><b>Food &amp; Speed</b><span>All start at Length 2; each food adds <em>+2</em>. Speed rises steadily from 10 to 14 cells/s across the match (+1 every 20% of match time). Up to 4 foods spawn in 2-snake matches (scaling up to 14); food never expires on its own, and the last food is replaced immediately.</span></div>
       <div class="rules-row"><b>Obstacles</b><span>Optional <em>0–40</em> rotating groups (1–3 cells). New groups always spawn at least 10 steps from every alive head, avoiding snakes and food.</span></div>
     </div>
@@ -1613,9 +1617,8 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   const aiCountEl = document.getElementById('ai-count');
   const obsSlider = document.getElementById('multi-obs');
   const obsValEl = document.getElementById('multi-obs-val');
-  const timeDecBtn = document.getElementById('time-dec');
-  const timeIncBtn = document.getElementById('time-inc');
-  const timeValEl = document.getElementById('multi-time-val');
+  const timeSlider = document.getElementById('multi-time');
+  const timeNumInput = document.getElementById('multi-time-num');
   const pauseBtn2 = document.getElementById('pause-multi');
   const resetBtn2 = document.getElementById('reset-multi');
   const speedBtn = document.getElementById('speed-multi');
@@ -1635,7 +1638,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   const TIER_LABEL = { easy:'Easy', medium:'Medium', hard:'Hard', optimal:'Optimal' };
   const CONFIG_STORAGE = 'snake-multi-config-v1';
   const START_SPEED = 10, MAX_SPEED = 14;
-  const TIME_STEPS = [3, 4, 5, 6, 8, 10, 15, 20, 30, 45, 60, 90, 120, 180];
+  const MIN_MINUTES = 1, MAX_MINUTES = 60, DEFAULT_MINUTES = 3;
   const COUNTDOWN_MS = 3000, RESPAWN_MS = 3000, INVULN_MS = 2000;
   const START_LENGTH = 2, GROWTH = 2, FOOD_DELAY = [2000,5000];
   const crashPenalty = len => Math.min(len - START_LENGTH, Math.max(2, Math.floor(len / 10) * 2));
@@ -1662,7 +1665,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   let humanCount = 1;
   let aiTiers = ['optimal'];
   let obstacleCount = 0;
-  let matchMinutes = TIME_STEPS[0];
+  let matchMinutes = DEFAULT_MINUTES;
   try {
     const saved = JSON.parse(localStorage.getItem(CONFIG_STORAGE));
     if (saved && Number.isInteger(saved.humans) && saved.humans >= 0 && saved.humans <= 2 && Array.isArray(saved.aiTiers)) {
@@ -1674,8 +1677,8 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       if (Number.isInteger(saved.obstacles) && saved.obstacles >= 0 && saved.obstacles <= MAX_OBS) {
         obstacleCount = saved.obstacles;
       }
-      if (Number.isInteger(saved.minutes) && TIME_STEPS.includes(saved.minutes)) {
-        matchMinutes = saved.minutes;
+      if (Number.isInteger(saved.minutes) && saved.minutes >= MIN_MINUTES) {
+        matchMinutes = Math.min(MAX_MINUTES, saved.minutes);
       }
     }
   } catch (_) {}
@@ -1925,18 +1928,38 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   });
   obsSlider.addEventListener('change', () => { obsSlider.blur(); });
   obsSlider.addEventListener('pointerup', () => { obsSlider.blur(); });
-  function stepMatchMinutes(delta) {
+  function setMatchMinutes(val) {
     if (!canEditRoster()) return;
-    const idx = TIME_STEPS.indexOf(matchMinutes);
-    const nextIdx = Math.max(0, Math.min(TIME_STEPS.length - 1, (idx < 0 ? 0 : idx) + delta));
-    if (TIME_STEPS[nextIdx] === matchMinutes) return;
-    matchMinutes = TIME_STEPS[nextIdx];
+    const clamped = Math.max(MIN_MINUTES, Math.min(MAX_MINUTES, Math.round(Number(val) || DEFAULT_MINUTES)));
+    matchMinutes = clamped;
+    timeSlider.value = String(clamped);
+    timeNumInput.value = String(clamped);
     saveConfig();
     if (state === 'over') reset();
-    else { timeLeft = matchDurationMs(); updateHud(); }
+    else { timeLeft = matchDurationMs(); lastSetupSig = ''; updateHud(); }
   }
-  timeDecBtn.addEventListener('click', () => { timeDecBtn.blur(); stepMatchMinutes(-1); });
-  timeIncBtn.addEventListener('click', () => { timeIncBtn.blur(); stepMatchMinutes(1); });
+  timeSlider.addEventListener('input', () => setMatchMinutes(timeSlider.value));
+  timeSlider.addEventListener('change', () => { timeSlider.blur(); });
+  timeSlider.addEventListener('pointerup', () => { timeSlider.blur(); });
+  timeNumInput.addEventListener('focus', () => { timeNumInput.select(); });
+  timeNumInput.addEventListener('input', () => {
+    const digits = timeNumInput.value.replace(/\D/g, '');
+    if (digits !== timeNumInput.value) timeNumInput.value = digits;
+    if (digits) {
+      const n = Number(digits);
+      if (n >= MIN_MINUTES && n <= MAX_MINUTES) {
+        matchMinutes = n;
+        timeSlider.value = String(n);
+        saveConfig();
+        if (state === 'ready') { timeLeft = matchDurationMs(); lastSetupSig = ''; updateHud(); }
+      }
+    }
+  });
+  timeNumInput.addEventListener('blur', () => { setMatchMinutes(timeNumInput.value || matchMinutes); });
+  timeNumInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); setMatchMinutes(timeNumInput.value || matchMinutes); timeNumInput.blur(); }
+    else if (e.key === 'Escape') { e.preventDefault(); timeNumInput.value = String(matchMinutes); timeNumInput.blur(); }
+  });
   pauseBtn2.addEventListener('click', () => {
     pauseBtn2.blur();
     audio.unlock();
@@ -2439,9 +2462,10 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       obsSlider.value = String(obstacleCount);
       obsSlider.disabled = locked;
       obsValEl.textContent = String(obstacleCount);
-      timeValEl.textContent = matchMinutes + 'm';
-      timeDecBtn.disabled = locked || matchMinutes <= TIME_STEPS[0];
-      timeIncBtn.disabled = locked || matchMinutes >= TIME_STEPS[TIME_STEPS.length - 1];
+      timeSlider.value = String(matchMinutes);
+      timeSlider.disabled = locked;
+      if (document.activeElement !== timeNumInput) timeNumInput.value = String(matchMinutes);
+      timeNumInput.disabled = locked;
       uiCards.forEach(u => { if (u.tierBtn) u.tierBtn.disabled = locked; });
     }
 
@@ -2732,6 +2756,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     if (event.key === 'Escape' && !settings.open && !help.open && !document.getElementById('ai-lab').hidden) {
       document.getElementById('ai-lab').hidden = true; return;
     }
+    if (event.target === timeNumInput) return;
     if (event.target && event.target.closest && event.target.closest('#ai-lab') && /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
     const key = event.key.length===1 ? event.key.toLowerCase() : event.key;
     if (key === 'p') { event.preventDefault(); if (!event.repeat && !settings.open && !help.open) window.switchPlayers(1); return; }
