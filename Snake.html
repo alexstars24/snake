@@ -178,10 +178,28 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2 { displa
 #multi-speed-readout { font-size:11.5px; color:var(--muted); padding:2px 6px; border-radius:3px;
   background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.06);
   font-variant-numeric:tabular-nums; user-select:none; }
+#multi-survival-pill { position:relative; display:inline-flex; align-items:center; gap:6px; overflow:hidden;
+  padding:2px 8px 4px; border-radius:3px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.07);
+  font-size:11.5px; color:#c8c6be; font-variant-numeric:tabular-nums; user-select:none; white-space:nowrap; }
+#multi-survival-pill[hidden] { display:none; }
+#multi-survival-pill.is-warn { color:var(--orange); border-color:rgba(217,119,87,.42); background:rgba(217,119,87,.1); }
+#multi-survival-pill.is-grace { color:var(--muted); }
+.surv-bar { position:absolute; left:0; right:0; bottom:0; height:2px; background:rgba(255,255,255,.07); }
+#multi-survival-fill { display:block; height:100%; width:100%; background:var(--yellow); transition:width .1s linear, background-color .15s; }
+#multi-survival-pill.is-grace #multi-survival-fill { background:#7c7b74; }
+#multi-survival-pill.is-warn #multi-survival-fill { background:var(--orange); }
+#multi-shrink-badge { font-size:11.5px; color:var(--orange); padding:2px 7px; border-radius:3px;
+  background:rgba(217,119,87,.11); border:1px solid rgba(217,119,87,.35);
+  font-variant-numeric:tabular-nums; user-select:none; white-space:nowrap; }
+#multi-shrink-badge[hidden] { display:none; }
 #multi-setup { display:flex; align-items:center; gap:6px 10px; flex-wrap:wrap; font-size:13px; color:var(--muted);
   padding:5px 0 6px; border-top:1px solid rgba(255,255,255,.06); border-bottom:1px solid rgba(255,255,255,.08);
   transition:opacity .18s; }
 #multi-setup.is-locked { opacity:.42; }
+.setup-wrap { display:inline-flex; align-items:center; gap:6px 10px; flex-wrap:wrap; }
+.setup-wrap[hidden] { display:none; }
+.setup-seg { display:inline-flex; align-items:center; gap:2px; padding:1px 2px; border:1px solid var(--line); border-radius:4px; background:rgba(255,255,255,.025); }
+.setup-seg button { padding:1px 7px; border-radius:2px; font-size:12.5px; }
 .setup-group { display:flex; align-items:center; gap:5px; white-space:nowrap; }
 .setup-label { color:#8a8880; font-size:12.5px; }
 .setup-group button { border:0; border-radius:3px; background:transparent; color:#8a8880; font:13px Georgia,"Times New Roman",serif;
@@ -229,12 +247,21 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2 { displa
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
 .m-status.is-shield { color:var(--yellow); opacity:.86; }
 .m-status.is-dead { color:#a8a69e; }
+.m-status.is-out { color:#7a7870; }
+.m-right { display:flex; flex-direction:column; align-items:flex-end; gap:2px; flex-shrink:0; }
+.m-hearts { display:inline-flex; align-items:center; gap:2px; line-height:1; color:var(--orange);
+  font-size:11px; font-variant-numeric:tabular-nums; user-select:none; }
+.m-hearts[hidden] { display:none; }
+.m-hearts svg { width:10px; height:10px; display:block; flex-shrink:0; }
+.m-hearts svg.is-empty { color:#3d3d38; }
+.m-card.out { opacity:.32; }
 .m-len { font-size:clamp(24px,3.4vh,34px); line-height:1; font-weight:normal;
   color:var(--snake-color,var(--white)); font-variant-numeric:lining-nums tabular-nums;
   letter-spacing:-.04em; user-select:none; flex-shrink:0; }
 #multi-players[data-density="medium"] { gap:6px; }
 #multi-players[data-density="medium"] .m-card { padding:4px 8px 4px 7px; gap:6px; }
 #multi-players[data-density="medium"] .m-len { font-size:clamp(20px,2.7vh,26px); }
+#multi-players[data-density="medium"] .m-hearts svg { width:9px; height:9px; }
 #multi-players[data-density="compact"] { gap:5px 6px; }
 #multi-players[data-density="compact"] .m-card { padding:4px 7px 4px 6px; gap:5px; }
 #multi-players[data-density="compact"] .m-name { font-size:11px; }
@@ -242,6 +269,8 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2 { displa
 #multi-players[data-density="compact"] .m-tier:disabled { padding:0; }
 #multi-players[data-density="compact"] .m-status { font-size:10px; height:12px; line-height:12px; }
 #multi-players[data-density="compact"] .m-len { font-size:clamp(17px,2.1vh,21px); }
+#multi-players[data-density="compact"] .m-hearts { font-size:10px; gap:1.5px; }
+#multi-players[data-density="compact"] .m-hearts svg { width:8px; height:8px; }
 @media (max-width:960px) {
   #multi-players[data-density="compact"] { grid-template-columns:repeat(4, minmax(0,1fr)); }
 }
@@ -416,8 +445,13 @@ try {
 <div id="hud2">
   <div class="multi-top">
     <div class="multi-clock-group">
-      <output id="clock" aria-label="Time remaining">3:00</output>
+      <output id="clock" aria-label="Match clock">3:00</output>
       <output id="multi-speed-readout" aria-label="Current speed">10 c/s</output>
+      <div id="multi-survival-pill" hidden="" aria-live="off">
+        <span id="multi-survival-label">Grace 15s</span>
+        <span class="surv-bar" aria-hidden="true"><span id="multi-survival-fill"></span></span>
+      </div>
+      <output id="multi-shrink-badge" hidden="" aria-label="Border shrink status"></output>
     </div>
     <div id="actions" class="hud-actions">
       <button id="speed-multi" class="hud-pill" type="button" hidden="" title="AI spectator speed">1×</button>
@@ -436,6 +470,11 @@ try {
     </div>
   </div>
   <div id="multi-setup">
+    <div class="setup-group setup-seg" role="group" aria-label="Match mode">
+      <button type="button" data-mmode="timed">Timed</button>
+      <button type="button" data-mmode="survival">Survival</button>
+    </div>
+    <span class="hud-sep" aria-hidden="true"></span>
     <div class="setup-group" role="group" aria-label="Humans">
       <span class="setup-label">Humans</span>
       <button type="button" data-humans="0">0</button>
@@ -456,11 +495,35 @@ try {
       <output id="multi-obs-val" class="setup-count">0</output>
     </div>
     <span class="hud-sep" aria-hidden="true"></span>
-    <div class="setup-group" role="group" aria-label="Match duration">
-      <span class="setup-label">Time</span>
-      <input id="multi-time" class="setup-slider" type="range" min="1" max="60" step="1" value="3" aria-label="Match duration in minutes">
-      <input id="multi-time-num" class="setup-num" type="text" inputmode="numeric" maxlength="2" value="3" aria-label="Minutes" title="Drag slider or type 1–60 minutes"><span class="setup-unit">m</span>
-    </div>
+    <span id="setup-timed" class="setup-wrap">
+      <div class="setup-group" role="group" aria-label="Match duration">
+        <span class="setup-label">Time</span>
+        <input id="multi-time" class="setup-slider" type="range" min="1" max="60" step="1" value="3" aria-label="Match duration in minutes">
+        <input id="multi-time-num" class="setup-num" type="text" inputmode="numeric" maxlength="2" value="3" aria-label="Minutes" title="Drag slider or type 1–60 minutes"><span class="setup-unit">m</span>
+      </div>
+    </span>
+    <span id="setup-survival" class="setup-wrap" hidden="">
+      <div class="setup-group" role="group" aria-label="Hearts">
+        <span class="setup-label">Hearts</span>
+        <button id="hearts-dec" type="button" aria-label="Decrease hearts">−</button>
+        <output id="hearts-count" class="setup-count">3</output>
+        <button id="hearts-inc" type="button" aria-label="Increase hearts">+</button>
+      </div>
+      <span class="hud-sep" aria-hidden="true"></span>
+      <div class="setup-group" role="group" aria-label="Hunger decay difficulty">
+        <span class="setup-label">Decay</span>
+        <button type="button" data-decay="off">Off</button>
+        <button type="button" data-decay="easy">Easy</button>
+        <button type="button" data-decay="normal">Normal</button>
+        <button type="button" data-decay="hard">Hard</button>
+      </div>
+      <span class="hud-sep" aria-hidden="true"></span>
+      <div class="setup-group" role="group" aria-label="Shrinking border">
+        <span class="setup-label">Shrink</span>
+        <button type="button" data-shrink="0">Off</button>
+        <button type="button" data-shrink="1">On</button>
+      </div>
+    </span>
   </div>
   <div id="multi-players"></div>
 </div>
@@ -474,23 +537,25 @@ try {
 <dialog id="help2" aria-labelledby="help-title2">
   <div class="settings-heading"><h1 id="help-title2">Multiplayer Rules</h1><button id="help-close2" type="button" aria-label="Close rules">×</button></div>
   <div class="rules-facts">
-    <div class="rules-fact"><span>Match</span><strong>1–60 min · Pausable</strong></div>
+    <div class="rules-fact"><span>Modes</span><strong>Timed / Survival</strong></div>
     <div class="rules-fact"><span>Speed ramp</span><strong>10 → 14 cells/s</strong></div>
-    <div class="rules-fact"><span>Crash loss</span><strong>20% (min 2)</strong></div>
+    <div class="rules-fact"><span>Crash</span><strong>−20% or −1 heart</strong></div>
     <div class="rules-fact"><span>Respawn</span><strong>3s wait · 2s shield</strong></div>
   </div>
   <section class="rules-sec first">
-    <h2>Match &amp; Board</h2>
+    <h2>Modes &amp; Board</h2>
     <div class="rules-list">
-      <div class="rules-row"><b>Players</b><span><em>2 to 12 snakes</em> share one board: 0–2 humans plus AI. Set Humans, AI, Obstacles and Time in the top bar, and click any AI card badge to change its tier before starting.</span></div>
-      <div class="rules-row"><b>Winning</b><span>Configurable <em>1 to 60 minutes</em> (default 3m; drag the slider or type any minute) after a 3-second countdown. Longest snake at 0:00 wins; tied top lengths draw. Press <em>Space</em> or <em>Pause</em> anytime to pause (menus and tab switches auto-pause). All-AI matches can speed up (<em>1×–15×</em>).</span></div>
-      <div class="rules-row"><b>Food &amp; Speed</b><span>All start at Length 2; each food adds <em>+2</em>. Speed rises steadily from 10 to 14 cells/s across the match (+1 every 20% of match time). Up to 4 foods spawn in 2-snake matches (scaling up to 14); food never expires on its own, and the last food is replaced immediately.</span></div>
-      <div class="rules-row"><b>Obstacles</b><span>Optional <em>0–40</em> rotating groups (1–3 cells). New groups always spawn at least 10 steps from every alive head, avoiding snakes and food.</span></div>
+      <div class="rules-row"><b>Players</b><span><em>2 to 12 snakes</em> share one board: 0–2 humans plus AI. Configure mode, roster and obstacles in the setup bar, and click any AI card badge to change its tier before starting. Press <em>Space</em> or <em>Pause</em> anytime to pause; all-AI matches can speed up (<em>1×–15×</em>).</span></div>
+      <div class="rules-row"><b>Timed Mode</b><span>Countdown from <em>1 to 60 minutes</em> (default 3m). Longest snake at 0:00 wins; tied top lengths draw. Speed rises steadily from 10 to 14 cells/s across the match.</span></div>
+      <div class="rules-row"><b>Survival Mode</b><span>Count-up clock with <em>1–10 Hearts</em> (default 3). Last snake with hearts remaining wins (same-tick final ties break by length). Speed ramps 10 → 14 cells/s over the first 3 minutes.</span></div>
+      <div class="rules-row"><b>Global Decay</b><span>In Survival, a single shared timer in the top bar trims <em>−2 length</em> from every alive, non-shielded snake at once after an opening grace period: <em>Easy</em> (20s grace, −2 / 14s), <em>Normal</em> (15s grace, −2 / 9s), <em>Hard</em> (10s grace, −2 / 5s), or <em>Off</em>. Starving at Length 2 costs 1 heart — eating builds your survival reserve.</span></div>
+      <div class="rules-row"><b>Shrinking Border</b><span>Optional in Survival (<em>On / Off</em>). After a <em>30s</em> opening grace period, the outer walls close inward by 1 ring every <em>15s</em> (with a 3-second orange edge warning) down to a 10×10 center arena.</span></div>
+      <div class="rules-row"><b>Food &amp; Obstacles</b><span>All start at Length 2; each yellow food adds <em>+2</em> (up to 4 foods in 2-snake matches, scaling to 14). Optional <em>0–40</em> rotating obstacle groups spawn at least 10 steps from every alive head.</span></div>
     </div>
   </section>
   <section class="rules-sec">
     <h2>Crashing, Loot &amp; Shield</h2>
-    <div class="penalty-strip" aria-label="Crash length loss scale">
+    <div class="penalty-strip" aria-label="Timed crash length loss scale">
       <div class="penalty-cell"><span>Length 4–18</span><strong>−2 (1 food)</strong></div>
       <div class="penalty-cell"><span>Length 20–28</span><strong>−4 (2 foods)</strong></div>
       <div class="penalty-cell"><span>Length 30–38</span><strong>−6 (3 foods)</strong></div>
@@ -498,10 +563,9 @@ try {
       <div class="penalty-cell"><span>Length 50+</span><strong>−2 per 10</strong></div>
     </div>
     <div class="rules-list">
-      <div class="rules-row"><b>Length Loss</b><span>Hitting a wall, obstacle, your own body or another non-protected snake loses <em>20% length</em> (2 per 10 length, minimum 2, never below Length 2). The exact loss floats at the crash spot and shows on the snake's card.</span></div>
-      <div class="rules-row"><b>Dropped Food</b><span>In <em>3+ snake matches</em>, all lost length drops as contestable food (<em>1 framed yellow food per 2 length lost</em>) spread along the fallen body starting from its head — anyone can eat it, and nearby killers reach it first. In <em>2-snake matches</em>, no food drops.</span></div>
-      <div class="rules-row"><b>Head-on</b><span>If two or more non-protected heads enter the same cell together, all colliding snakes revive with <em>0 length lost</em> and drop no food.</span></div>
-      <div class="rules-row"><b>Respawn</b><span>Revive after <em>3 seconds</em> (preview shows a solid head with direction arrow), then blink with a <em>2-second shield</em>. Protected snakes pass safely through snakes and obstacles and cannot kill others, while <em>walls still kill</em>.</span></div>
+      <div class="rules-row"><b>Crashing</b><span>Hitting a wall, closed border, obstacle, your own body, another non-protected snake, or colliding <em>head-on</em> kills the colliding snake(s). In <em>Timed</em>, crashing loses <em>20% length</em> (min 2, floor 2). In <em>Survival</em>, crashing costs <em>1 heart</em> while keeping your current length as hunger buffer; at 0 hearts you are eliminated.</span></div>
+      <div class="rules-row"><b>Dropped Food</b><span>In <em>3+ snake matches</em>, fallen snakes drop contestable framed yellow food along their body: <em>1 per 2 length lost</em> in Timed, or <em>2 foods</em> (1 at Length 2) in Survival. In <em>2-snake matches</em>, no food drops.</span></div>
+      <div class="rules-row"><b>Respawn &amp; Shield</b><span>Surviving snakes revive after <em>3 seconds</em> (solid directional head preview) with a <em>2-second translucent golden shield</em> and head countdown ring. Protected snakes pass safely through snakes and obstacles and skip Decay ticks, while <em>walls and closed borders still kill</em>.</span></div>
     </div>
   </section>
   <section class="rules-sec">
@@ -1672,16 +1736,28 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   const canvas = document.getElementById('game2'), ctx = canvas.getContext('2d'), hud = document.getElementById('hud2');
   const clockEl = document.getElementById('clock');
   const speedReadoutEl = document.getElementById('multi-speed-readout');
+  const survivalPillEl = document.getElementById('multi-survival-pill');
+  const survivalLabelEl = document.getElementById('multi-survival-label');
+  const survivalFillEl = document.getElementById('multi-survival-fill');
+  const shrinkBadgeEl = document.getElementById('multi-shrink-badge');
   const multiPlayersEl = document.getElementById('multi-players');
   const setupEl = document.getElementById('multi-setup');
+  const modeBtns = Array.from(setupEl.querySelectorAll('[data-mmode]'));
   const humanBtns = Array.from(setupEl.querySelectorAll('[data-humans]'));
   const aiDecBtn = document.getElementById('ai-dec');
   const aiIncBtn = document.getElementById('ai-inc');
   const aiCountEl = document.getElementById('ai-count');
   const obsSlider = document.getElementById('multi-obs');
   const obsValEl = document.getElementById('multi-obs-val');
+  const setupTimedEl = document.getElementById('setup-timed');
+  const setupSurvivalEl = document.getElementById('setup-survival');
   const timeSlider = document.getElementById('multi-time');
   const timeNumInput = document.getElementById('multi-time-num');
+  const heartsDecBtn = document.getElementById('hearts-dec');
+  const heartsIncBtn = document.getElementById('hearts-inc');
+  const heartsCountEl = document.getElementById('hearts-count');
+  const decayBtns = Array.from(setupEl.querySelectorAll('[data-decay]'));
+  const shrinkBtns = Array.from(setupEl.querySelectorAll('[data-shrink]'));
   const pauseBtn2 = document.getElementById('pause-multi');
   const resetBtn2 = document.getElementById('reset-multi');
   const speedBtn = document.getElementById('speed-multi');
@@ -1702,6 +1778,14 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   const CONFIG_STORAGE = 'snake-multi-config-v1';
   const START_SPEED = 10, MAX_SPEED = 14;
   const MIN_MINUTES = 1, MAX_MINUTES = 60, DEFAULT_MINUTES = 3;
+  const MIN_HEARTS = 1, MAX_HEARTS = 10, DEFAULT_HEARTS = 3;
+  const DECAY_PRESETS = {
+    off: null,
+    easy:   { grace: 20000, interval: 14000 },
+    normal: { grace: 15000, interval: 9000 },
+    hard:   { grace: 10000, interval: 5000 }
+  };
+  const SHRINK_START_MS = 30000, SHRINK_INTERVAL_MS = 15000, SHRINK_WARN_MS = 3000, MIN_ARENA = 10;
   const COUNTDOWN_MS = 3000, RESPAWN_MS = 3000, INVULN_MS = 2000;
   const START_LENGTH = 2, GROWTH = 2, FOOD_DELAY = [2000,5000];
   const crashPenalty = len => Math.min(len - START_LENGTH, Math.max(2, Math.floor(len / 10) * 2));
@@ -1725,10 +1809,14 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   const playerShortName = i => isHumanRole(roster[i]) ? ('P' + (i + 1)) : ('AI ' + (i - humanCount + 1));
   const playerFullName = i => isHumanRole(roster[i]) ? ('Player ' + (i + 1)) : ('AI ' + (i - humanCount + 1) + ' (' + (TIER_LABEL[roster[i]] || 'Optimal') + ')');
 
+  let multiMode = 'timed'; // 'timed' | 'survival'
   let humanCount = 1;
   let aiTiers = ['optimal'];
   let obstacleCount = 0;
   let matchMinutes = DEFAULT_MINUTES;
+  let startHearts = DEFAULT_HEARTS;
+  let decayTier = 'normal'; // 'off' | 'easy' | 'normal' | 'hard'
+  let shrinkEnabled = true;
   try {
     const saved = JSON.parse(localStorage.getItem(CONFIG_STORAGE));
     if (saved && Number.isInteger(saved.humans) && saved.humans >= 0 && saved.humans <= 2 && Array.isArray(saved.aiTiers)) {
@@ -1743,9 +1831,15 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       if (Number.isInteger(saved.minutes) && saved.minutes >= MIN_MINUTES) {
         matchMinutes = Math.min(MAX_MINUTES, saved.minutes);
       }
+      if (saved.mode === 'timed' || saved.mode === 'survival') multiMode = saved.mode;
+      if (Number.isInteger(saved.hearts) && saved.hearts >= MIN_HEARTS && saved.hearts <= MAX_HEARTS) startHearts = saved.hearts;
+      if (saved.decay in DECAY_PRESETS) decayTier = saved.decay;
+      if (typeof saved.shrink === 'boolean') shrinkEnabled = saved.shrink;
     }
   } catch (_) {}
   const matchDurationMs = () => matchMinutes * 60000;
+  const isSurvival = () => multiMode === 'survival';
+  const maxShrinkInset = () => Math.max(0, Math.floor((Math.min(cols, rows) - MIN_ARENA) / 2));
 
   let roster = [];
   function syncRoster() {
@@ -1759,7 +1853,12 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     for (const t of aiTiers) roster.push(t);
   }
   function saveConfig() {
-    try { localStorage.setItem(CONFIG_STORAGE, JSON.stringify({ humans: humanCount, aiTiers, obstacles: obstacleCount, minutes: matchMinutes })); } catch (_) {}
+    try {
+      localStorage.setItem(CONFIG_STORAGE, JSON.stringify({
+        mode: multiMode, humans: humanCount, aiTiers, obstacles: obstacleCount,
+        minutes: matchMinutes, hearts: startHearts, decay: decayTier, shrink: shrinkEnabled
+      }));
+    } catch (_) {}
   }
   syncRoster();
 
@@ -1771,10 +1870,18 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   let players = [], foods = [], obstacles = [], state = 'ready', timeLeft = matchDurationMs(), countdownLeft = COUNTDOWN_MS;
   let lastCountSecond = 0, accumulator = 0, lastFrame = 0, resultText = '', winnerColor = palette.white, geometry;
   let nextFoodIn = 0, matchTime = 0, nextObstacle = 1000, obstaclesEstablished = false, obstaclesChangedDuringGrowth = false;
+  let decayPhase = 'off', decayLeft = 0, shrinkInset = 0, shrinkLeft = 0, nextOutRank = 0;
   let uiCards = [];
 
-  // Speed ramps steadily from 10 to 14 cells/s across the configured match duration (+1 every 20% of match time)
+  const liveBounds = () => ({ minX: shrinkInset, maxX: cols - 1 - shrinkInset, minY: shrinkInset, maxY: rows - 1 - shrinkInset });
+  const inLiveBounds = (x, y) => x >= shrinkInset && x <= cols - 1 - shrinkInset && y >= shrinkInset && y <= rows - 1 - shrinkInset;
+  const isShrinkWarning = () => isSurvival() && shrinkEnabled && shrinkInset < maxShrinkInset() && shrinkLeft > 0 && shrinkLeft <= SHRINK_WARN_MS;
+
+  // Speed ramps steadily from 10 to 14 cells/s: across configured duration in Timed, or over 3 minutes in Survival
   const currentSpeed = () => {
+    if (isSurvival()) {
+      return Math.min(MAX_SPEED, START_SPEED + Math.floor((matchTime / 180000) * (MAX_SPEED - START_SPEED + 1)));
+    }
     const total = matchDurationMs();
     return Math.min(MAX_SPEED, START_SPEED + Math.floor(((total - timeLeft) / total) * (MAX_SPEED - START_SPEED + 1)));
   };
@@ -1956,14 +2063,62 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       const status = document.createElement('span');
       status.className = 'm-status';
       meta.append(head, status);
+      const right = document.createElement('div');
+      right.className = 'm-right';
+      const hearts = document.createElement('span');
+      hearts.className = 'm-hearts';
+      hearts.hidden = !isSurvival();
       const len = document.createElement('output');
       len.className = 'm-len';
       len.textContent = '2';
-      card.append(meta, len);
+      right.append(len, hearts);
+      card.append(meta, right);
       multiPlayersEl.appendChild(card);
-      return { card, tierBtn, status, len, statusText:'', statusCls:'', lenText:'', dim:false, leading:false };
+      return { card, tierBtn, status, hearts, len, statusText:'', statusCls:'', heartsKey:'', lenText:'', dim:false, out:false, leading:false };
     });
   }
+
+  const HEART_FULL_SVG = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 14.2 6.8 13.1C2.9 9.6 1 7.7 1 5.2 1 3.2 2.6 1.7 4.6 1.7c1.2 0 2.4.6 3.4 1.6 1-1 2.2-1.6 3.4-1.6 2 0 3.6 1.5 3.6 3.5 0 2.5-1.9 4.4-5.8 7.9L8 14.2Z"/></svg>';
+  const HEART_EMPTY_SVG = '<svg class="is-empty" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 13.8 6.9 12.8C3.2 9.5 1.4 7.7 1.4 5.3 1.4 3.5 2.8 2.1 4.6 2.1c1.2 0 2.3.6 3.4 1.7 1.1-1.1 2.2-1.7 3.4-1.7 1.8 0 3.2 1.4 3.2 3.2 0 2.4-1.8 4.2-5.5 7.5L8 13.8Z"/></svg>';
+  function renderHeartsMarkup(cur, max) {
+    if (max <= 5) {
+      let s = '';
+      for (let k = 0; k < max; k++) s += k < cur ? HEART_FULL_SVG : HEART_EMPTY_SVG;
+      return s;
+    }
+    return HEART_FULL_SVG + '<span>' + cur + '/' + max + '</span>';
+  }
+
+  modeBtns.forEach(btn => btn.addEventListener('click', () => {
+    btn.blur();
+    if (!canEditRoster()) return;
+    multiMode = btn.dataset.mmode === 'survival' ? 'survival' : 'timed';
+    saveConfig(); reset();
+  }));
+  heartsDecBtn.addEventListener('click', () => {
+    heartsDecBtn.blur();
+    if (!canEditRoster() || startHearts <= MIN_HEARTS) return;
+    startHearts--;
+    saveConfig(); reset();
+  });
+  heartsIncBtn.addEventListener('click', () => {
+    heartsIncBtn.blur();
+    if (!canEditRoster() || startHearts >= MAX_HEARTS) return;
+    startHearts++;
+    saveConfig(); reset();
+  });
+  decayBtns.forEach(btn => btn.addEventListener('click', () => {
+    btn.blur();
+    if (!canEditRoster()) return;
+    const d = btn.dataset.decay;
+    if (d in DECAY_PRESETS) { decayTier = d; saveConfig(); reset(); }
+  }));
+  shrinkBtns.forEach(btn => btn.addEventListener('click', () => {
+    btn.blur();
+    if (!canEditRoster()) return;
+    shrinkEnabled = btn.dataset.shrink === '1';
+    saveConfig(); reset();
+  }));
 
   humanBtns.forEach(btn => btn.addEventListener('click', () => {
     btn.blur();
@@ -2045,7 +2200,8 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   function makePlayer(id, x, y, dir, role) {
     const tail = { x:x-dir[0], y:y-dir[1] };
     return { id, role, dir, turns:[], body:[{x,y},tail], prevTail:{...tail}, moved:false, alive:true,
-      invuln:0, respawnIn:0, plan:null, ghost:null, crashPop:null, lastLoss:0, lastHeadOn:false,
+      invuln:0, respawnIn:0, plan:null, ghost:null, crashPop:null, lastLoss:0, lastReason:'',
+      hearts:startHearts, eliminated:false, rank:0,
       nextLength:START_LENGTH, intent:'', latencyMs:0 };
   }
 
@@ -2096,6 +2252,12 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     foods = [];
     obstacles = [];
     matchTime = 0; nextObstacle = 1000; obstaclesEstablished = false; obstaclesChangedDuringGrowth = false;
+    shrinkInset = 0;
+    shrinkLeft = (isSurvival() && shrinkEnabled && maxShrinkInset() > 0) ? SHRINK_START_MS : 0;
+    const dp = isSurvival() ? DECAY_PRESETS[decayTier] : null;
+    decayPhase = dp ? 'grace' : 'off';
+    decayLeft = dp ? dp.grace : 0;
+    nextOutRank = N;
     const initFoods = Math.min(N, maxFoodsFor(N));
     for (let k = 0; k < initFoods; k++) spawnFood();
     nextFoodIn = rollFoodDelay();
@@ -2131,10 +2293,12 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     const occupied = occupiedForObstacles();
     const options = obstacleShapes[Math.floor(Math.random() * obstacleShapes.length)];
     const shape = options[Math.floor(Math.random() * options.length)];
+    const b = liveBounds();
+    const spanX = Math.max(1, b.maxX - b.minX + 1), spanY = Math.max(1, b.maxY - b.minY + 1);
     for (let attempt = 0; attempt < 32; attempt++) {
-      const x = Math.floor(Math.random() * cols), y = Math.floor(Math.random() * rows);
+      const x = b.minX + Math.floor(Math.random() * spanX), y = b.minY + Math.floor(Math.random() * spanY);
       const cells = shape.map(o => ({ x: x + o[0], y: y + o[1] }));
-      if (cells.some(c => c.x >= cols || c.y >= rows || occupied.has(cellKey(c.x, c.y)) || !clearOfAllHeads(c.x, c.y))) continue;
+      if (cells.some(c => !inLiveBounds(c.x, c.y) || occupied.has(cellKey(c.x, c.y)) || !clearOfAllHeads(c.x, c.y))) continue;
       return cells;
     }
     return null;
@@ -2196,8 +2360,9 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     }
     obstacles.forEach(o => o.cells.forEach(c => taken.add(cellKey(c.x,c.y))));
     foods.forEach(f => taken.add(cellKey(f.x,f.y)));
+    const b = liveBounds();
     const free = [];
-    for (let y=0;y<rows;y++) for (let x=0;x<cols;x++) if (!taken.has(cellKey(x,y))) free.push({x,y});
+    for (let y=b.minY;y<=b.maxY;y++) for (let x=b.minX;x<=b.maxX;x++) if (!taken.has(cellKey(x,y))) free.push({x,y});
     return free.length ? free[Math.floor(Math.random()*free.length)] : null;
   }
 
@@ -2213,6 +2378,13 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
   function blockedGridFor(p, withHalo = true) {
     const grid = new Uint8Array(cols * rows);
     const mark = (x, y) => { if (x >= 0 && x < cols && y >= 0 && y < rows) grid[y * cols + x] = 1; };
+    if (shrinkInset > 0) {
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          if (!inLiveBounds(x, y)) grid[y * cols + x] = 1;
+        }
+      }
+    }
     const ring = c => { for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) mark(c.x + dx, c.y + dy); };
     for (const q of players) {
       if (q === p) continue;
@@ -2261,7 +2433,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     foods.forEach(f => taken.add(cellKey(f.x, f.y)));
     const seen = new Set(), spots = [];
     for (const c of body) {
-      if (c.x < 0 || c.x >= cols || c.y < 0 || c.y >= rows) continue;
+      if (!inLiveBounds(c.x, c.y)) continue;
       const k = cellKey(c.x, c.y);
       if (seen.has(k) || taken.has(k)) continue;
       seen.add(k);
@@ -2277,29 +2449,112 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     return n;
   }
 
-  function killSnake(p, isHeadOn) {
-    const loss = isHeadOn ? 0 : crashPenalty(p.body.length);
-    const head = p.body[0];
+  function killSnake(p, reason = 'crash') {
+    const head = p.body[0] || { x: Math.floor(cols / 2), y: Math.floor(rows / 2) };
     p.ghost = { body:p.body.map(c => ({...c})), prevTail:{...p.prevTail}, dir:p.dir, age:0 };
+    p.alive = false; p.plan = null; p.turns = []; p.lastReason = reason;
+    if (isSurvival()) {
+      p.hearts = Math.max(0, p.hearts - 1);
+      p.lastLoss = 0;
+      p.nextLength = Math.max(START_LENGTH, p.body.length);
+      const dropCount = p.body.length <= START_LENGTH ? 1 : 2;
+      if (p.hearts === 0) {
+        p.eliminated = true;
+        p.rank = nextOutRank--;
+        p.respawnIn = 0;
+      } else {
+        p.respawnIn = RESPAWN_MS;
+      }
+      p.crashPop = {
+        x: Math.max(0, Math.min(cols - 1, head.x)),
+        y: Math.max(0, Math.min(rows - 1, head.y)),
+        label: reason === 'starve' ? 'Starved' : (p.hearts === 0 ? 'Out' : '−1 ♥'),
+        age: 0
+      };
+      return dropCount;
+    }
+    const loss = crashPenalty(p.body.length);
     p.crashPop = {
       x: Math.max(0, Math.min(cols - 1, head.x)),
       y: Math.max(0, Math.min(rows - 1, head.y)),
-      label: loss > 0 ? ('−' + loss) : '0',
+      label: '−' + loss,
       age: 0
     };
-    p.alive = false; p.respawnIn = RESPAWN_MS; p.plan = null; p.turns = [];
-    p.lastLoss = loss; p.lastHeadOn = isHeadOn;
+    p.respawnIn = RESPAWN_MS;
+    p.lastLoss = loss;
     p.nextLength = Math.max(START_LENGTH, p.body.length - loss);
-    return loss;
+    return loss >= GROWTH ? Math.floor(loss / GROWTH) : 0;
+  }
+
+  function applyGlobalDecay() {
+    const preset = DECAY_PRESETS[decayTier];
+    if (!isSurvival() || !preset) return;
+    let anyDeath = false;
+    const corpseDrops = [];
+    for (const p of players) {
+      if (!p.alive || p.invuln > 0) continue;
+      if (p.body.length >= START_LENGTH + GROWTH) {
+        p.body.length -= GROWTH;
+        p.prevTail = { ...p.body[p.body.length - 1] };
+        const h = p.body[0];
+        p.crashPop = { x: h.x, y: h.y, label: '−2', age: 0 };
+      } else {
+        anyDeath = true;
+        const dropCount = killSnake(p, 'starve');
+        if (players.length >= 3 && dropCount > 0) corpseDrops.push({ body: p.ghost.body, count: dropCount });
+      }
+    }
+    if (anyDeath) audio.end();
+    for (const d of corpseDrops) dropCorpseFood(d.body, d.count);
+    for (const p of players) if (!p.alive && !p.eliminated && !p.plan) planRespawn(p);
+    checkSurvivalEnd();
+  }
+
+  function applyBorderShrink() {
+    if (!isSurvival() || !shrinkEnabled || shrinkInset >= maxShrinkInset()) return;
+    shrinkInset++;
+    shrinkLeft = shrinkInset < maxShrinkInset() ? SHRINK_INTERVAL_MS : 0;
+    foods = foods.filter(f => inLiveBounds(f.x, f.y));
+    obstacles = obstacles.filter(o => o.cells.every(c => inLiveBounds(c.x, c.y)));
+    let anyDeath = false;
+    const corpseDrops = [];
+    for (const p of players) {
+      if (!p.alive) continue;
+      const h = p.body[0];
+      if (!inLiveBounds(h.x, h.y)) {
+        anyDeath = true;
+        const dropCount = killSnake(p, 'border');
+        if (players.length >= 3 && dropCount > 0) corpseDrops.push({ body: p.ghost.body, count: dropCount });
+      }
+    }
+    if (anyDeath) audio.end();
+    for (const d of corpseDrops) dropCorpseFood(d.body, d.count);
+    if (!foods.length) spawnFood();
+    for (const p of players) {
+      if (!p.alive && !p.eliminated && (!p.plan || isPlanOverlapping(p))) planRespawn(p);
+    }
+    checkSurvivalEnd();
+  }
+
+  function checkSurvivalEnd() {
+    if (!isSurvival() || state !== 'running') return;
+    const alivePool = players.filter(p => !p.eliminated);
+    if (alivePool.length <= 1) finish();
   }
 
   function step(stepMs) {
     const N = players.length;
+    const bounds = liveBounds();
+    const shrinkSoon = isShrinkWarning();
+    const decaySoon = isSurvival() && decayPhase === 'active' && decayLeft <= 3000;
     const debugs = new Array(N).fill(null);
     const info = players.map((p, i) => {
       if (!p.alive) return null;
       if (!isHumanRole(p.role) && window.SnakeAI) {
-        const res = window.SnakeAI.chooseMulti(p.role, { cols, rows, players, foods, obstacles, timeLeft, stepMs }, i, { overlay: window.snakeLabState.overlay.enabled });
+        const res = window.SnakeAI.chooseMulti(p.role, {
+          cols, rows, players, foods, obstacles, timeLeft, stepMs,
+          bounds, shrinkSoon, decaySoon, mode: multiMode
+        }, i, { overlay: window.snakeLabState.overlay.enabled });
         p.dir = res.dir;
         p.turns = [];
         p.intent = res.intent;
@@ -2316,14 +2571,14 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     lastAIDebugs = debugs;
 
     const bodyAfterMove = i => info[i] ? (info[i].eating>=0 ? players[i].body : players[i].body.slice(0,-1)) : [];
-    const deaths = new Array(N).fill(false), headOn = new Array(N).fill(false);
+    const deaths = new Array(N).fill(false);
 
     for (let i = 0; i < N; i++) {
       const a = info[i];
       if (!a) continue;
       const p = a.p, h = a.head;
-      // Only walls kill while protected; protected snakes pass through both snakes and obstacles.
-      if (h.x<0 || h.x>=cols || h.y<0 || h.y>=rows) { deaths[i] = true; continue; }
+      // Walls and closed shrinking borders always kill; protected snakes pass through snakes and obstacles.
+      if (!inLiveBounds(h.x, h.y)) { deaths[i] = true; continue; }
       if (p.invuln > 0) continue;
       if (obstacles.some(o => o.cells.some(c => sameCell(c,h)))) { deaths[i] = true; continue; }
       if (bodyAfterMove(i).some(c => sameCell(c,h))) { deaths[i] = true; continue; }
@@ -2332,13 +2587,13 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
         if (bodyAfterMove(j).some(c => sameCell(c,h))) { deaths[i] = true; break; }
       }
     }
-    // Any two or more non-protected heads entering the same cell: all colliding snakes revive with 0 length penalty.
+    // Head-on collisions count as a normal mutual crash for all non-protected snakes involved.
     for (let i = 0; i < N; i++) {
       if (!info[i] || players[i].invuln > 0) continue;
       for (let j = i + 1; j < N; j++) {
         if (!info[j] || players[j].invuln > 0) continue;
         if (sameCell(info[i].head, info[j].head)) {
-          deaths[i] = deaths[j] = headOn[i] = headOn[j] = true;
+          deaths[i] = deaths[j] = true;
         }
       }
     }
@@ -2352,8 +2607,8 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       const p = a.p;
       if (deaths[i]) {
         anyDeath = true;
-        const loss = killSnake(p, headOn[i]);
-        if (N >= 3 && loss >= GROWTH) corpseDrops.push({ body: p.ghost.body, count: Math.floor(loss / GROWTH) });
+        const dropCount = killSnake(p, 'crash');
+        if (N >= 3 && dropCount > 0) corpseDrops.push({ body: p.ghost.body, count: dropCount });
         continue;
       }
       p.body.unshift(a.head); p.moved = true;
@@ -2368,27 +2623,59 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     if (eaten.size) foods = foods.filter((_, idx) => !eaten.has(idx));
     for (const d of corpseDrops) dropCorpseFood(d.body, d.count);
     if (!foods.length) spawnFood();
-    for (const p of players) if (!p.alive && !p.plan) planRespawn(p);
+    for (const p of players) if (!p.alive && !p.eliminated && !p.plan) planRespawn(p);
+    checkSurvivalEnd();
 
     // Update overlay Voronoi + Lab telemetry
     if (window.SnakeAI && (window.snakeLabState.overlay.enabled || !document.getElementById('ai-lab').hidden)) {
-      lastBoardVoronoi = window.SnakeAI.computeBoardVoronoi(cols, rows, players, obstacles);
-      const totalCells = Math.max(1, cols * rows);
+      lastBoardVoronoi = window.SnakeAI.computeBoardVoronoi(cols, rows, players, obstacles, bounds);
+      const liveArea = Math.max(1, (bounds.maxX - bounds.minX + 1) * (bounds.maxY - bounds.minY + 1));
       window.snakeLabState.telemetryMulti = players.map((p, i) => ({
         name: playerShortName(i),
         color: COLORS[i % COLORS.length],
         role: roleLabel(p.role),
         length: p.alive ? p.body.length : p.nextLength,
         alive: p.alive,
-        intent: p.alive ? (p.intent || '—') : 'Respawning',
-        voronoiPct: lastBoardVoronoi ? Math.round((lastBoardVoronoi.counts[i] / totalCells) * 100) : 0,
+        intent: p.eliminated ? 'Eliminated' : (p.alive ? (p.intent || '—') : 'Respawning'),
+        voronoiPct: lastBoardVoronoi ? Math.round((lastBoardVoronoi.counts[i] / liveArea) * 100) : 0,
         latencyMs: p.latencyMs || 0
       }));
     }
   }
 
+  function formatClockMs(ms) {
+    const sec = Math.max(0, Math.floor(ms / 1000));
+    return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  }
+
   function finish() {
     setState('over'); audio.finish();
+    if (isSurvival()) {
+      const survivors = players.map((p, i) => ({ i, p, len: p.alive ? p.body.length : p.nextLength, name: playerFullName(i) }))
+        .filter(x => !x.p.eliminated);
+      if (survivors.length === 1) {
+        const w = survivors[0];
+        resultText = w.name + ' wins · ' + w.p.hearts + (w.p.hearts === 1 ? ' heart' : ' hearts') + ' · ' + formatClockMs(matchTime);
+        winnerColor = COLORS[w.i % COLORS.length];
+        return;
+      }
+      // All remaining snakes died on the exact same tick: break tie by length at death
+      const finals = players.map((p, i) => ({ i, p, len: p.nextLength, name: playerFullName(i) }));
+      finals.sort((a, b) => (a.p.rank - b.p.rank) || (b.len - a.len));
+      const bestRank = finals[0].p.rank;
+      const topGroup = finals.filter(x => x.p.rank === bestRank);
+      topGroup.sort((a, b) => b.len - a.len);
+      const topLen = topGroup[0].len;
+      const tied = topGroup.filter(x => x.len === topLen);
+      if (tied.length > 1) {
+        resultText = 'Draw · ' + formatClockMs(matchTime);
+        winnerColor = palette.white;
+      } else {
+        resultText = topGroup[0].name + ' wins · len ' + topLen + ' · ' + formatClockMs(matchTime);
+        winnerColor = COLORS[topGroup[0].i % COLORS.length];
+      }
+      return;
+    }
     const scores = players.map((p, i) => ({ i, len: p.alive ? p.body.length : p.nextLength, name: playerFullName(i) }));
     scores.sort((a, b) => b.len - a.len);
     const top = scores[0];
@@ -2469,7 +2756,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
         const dt = stepInterval();
         accumulator -= dt;
         matchTime += dt;
-        timeLeft = Math.max(0, timeLeft - dt);
+        if (!isSurvival()) timeLeft = Math.max(0, timeLeft - dt);
         advanceObstacles();
         nextFoodIn -= dt;
         if (nextFoodIn <= 0) {
@@ -2477,9 +2764,26 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
           if (Math.random() < foodSpawnChance(foods.length, players.length)) spawnFood();
         }
         step(dt);
+        if (state === 'running' && isSurvival()) {
+          const dp = DECAY_PRESETS[decayTier];
+          if (dp && decayPhase !== 'off') {
+            decayLeft -= dt;
+            if (decayPhase === 'grace' && decayLeft <= 0) {
+              decayPhase = 'active';
+              decayLeft += dp.interval;
+            } else if (decayPhase === 'active' && decayLeft <= 0) {
+              decayLeft += dp.interval;
+              applyGlobalDecay();
+            }
+          }
+          if (state === 'running' && shrinkEnabled && shrinkInset < maxShrinkInset() && shrinkLeft > 0) {
+            shrinkLeft -= dt;
+            if (shrinkLeft <= 0) applyBorderShrink();
+          }
+        }
         for (const p of players) {
           p.invuln = Math.max(0, p.invuln - dt);
-          if (!p.alive) {
+          if (!p.alive && !p.eliminated) {
             p.respawnIn = Math.max(0, p.respawnIn - dt);
             if (p.respawnIn === 0) {
               if (isPlanOverlapping(p)) planRespawn(p);
@@ -2488,7 +2792,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
             }
           }
         }
-        if (!timeLeft) finish();
+        if (!isSurvival() && !timeLeft) finish();
       }
       if (stepBudget <= 0) accumulator = 0;
     }
@@ -2510,7 +2814,8 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     const isPaused = state === 'paused';
     const hideSpeed = !allAI();
     const speedTxt = aiSpeeds[multiSpeedIdx] + '×';
-    const setupSig = `${locked}|${hideReset}|${hidePause}|${isPaused}|${hideSpeed}|${speedTxt}|${humanCount}|${aiTiers.length}|${obstacleCount}|${matchMinutes}`;
+    const surv = isSurvival();
+    const setupSig = `${locked}|${hideReset}|${hidePause}|${isPaused}|${hideSpeed}|${speedTxt}|${multiMode}|${humanCount}|${aiTiers.length}|${obstacleCount}|${matchMinutes}|${startHearts}|${decayTier}|${shrinkEnabled}`;
     if (setupSig !== lastSetupSig) {
       lastSetupSig = setupSig;
       resetBtn2.hidden = hideReset;
@@ -2522,6 +2827,12 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       multiActSep.hidden = hideReset && hidePause && hideSpeed;
       setupEl.classList.toggle('is-locked', locked);
       setupEl.title = locked ? 'Finish or reset this match to change match settings' : '';
+      modeBtns.forEach(b => {
+        const on = b.dataset.mmode === multiMode;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+        b.disabled = locked;
+      });
       humanBtns.forEach(b => {
         const on = Number(b.dataset.humans) === humanCount;
         b.classList.toggle('active', on);
@@ -2534,31 +2845,88 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       obsSlider.value = String(obstacleCount);
       obsSlider.disabled = locked;
       obsValEl.textContent = String(obstacleCount);
+      setupTimedEl.hidden = surv;
+      setupSurvivalEl.hidden = !surv;
       timeSlider.value = String(matchMinutes);
       timeSlider.disabled = locked;
       if (document.activeElement !== timeNumInput) timeNumInput.value = String(matchMinutes);
       timeNumInput.disabled = locked;
-      uiCards.forEach(u => { if (u.tierBtn) u.tierBtn.disabled = locked; });
+      heartsCountEl.textContent = String(startHearts);
+      heartsDecBtn.disabled = locked || startHearts <= MIN_HEARTS;
+      heartsIncBtn.disabled = locked || startHearts >= MAX_HEARTS;
+      decayBtns.forEach(b => {
+        const on = b.dataset.decay === decayTier;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+        b.disabled = locked;
+      });
+      shrinkBtns.forEach(b => {
+        const on = (b.dataset.shrink === '1') === shrinkEnabled;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+        b.disabled = locked;
+      });
+      uiCards.forEach(u => {
+        if (u.tierBtn) u.tierBtn.disabled = locked;
+        if (u.hearts) u.hearts.hidden = !surv;
+      });
       if (geometry && isActive()) {
-        const curH = hud.offsetHeight;
+        const curH = measureHudHeight();
         if (curH && curH !== lastMeasuredHudH) resize();
       }
     }
 
     const spdText = currentSpeed() + ' c/s';
     if (speedReadoutEl.textContent !== spdText) speedReadoutEl.textContent = spdText;
-    const seconds = Math.ceil(timeLeft / 1000);
-    const clock = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-    if (clockEl.textContent !== clock) clockEl.textContent = clock;
-    clockEl.classList.toggle('ending', (state === 'running' || (state === 'paused' && pausedPhase === 'running')) && seconds <= 15);
+
+    if (surv) {
+      const clock = formatClockMs(matchTime);
+      if (clockEl.textContent !== clock) clockEl.textContent = clock;
+      clockEl.classList.remove('ending');
+      const dp = DECAY_PRESETS[decayTier];
+      if (dp) {
+        survivalPillEl.hidden = false;
+        const isGrace = decayPhase === 'grace';
+        const total = isGrace ? dp.grace : dp.interval;
+        const sec = Math.max(0, Math.ceil(decayLeft / 1000));
+        const lbl = isGrace ? ('Grace ' + sec + 's') : ('Decay ' + sec + 's');
+        if (survivalLabelEl.textContent !== lbl) survivalLabelEl.textContent = lbl;
+        const pct = total > 0 ? Math.max(0, Math.min(100, (decayLeft / total) * 100)) : 0;
+        survivalFillEl.style.width = pct.toFixed(1) + '%';
+        survivalPillEl.classList.toggle('is-grace', isGrace);
+        survivalPillEl.classList.toggle('is-warn', !isGrace && decayLeft <= 2500 && (state === 'running' || (state === 'paused' && pausedPhase === 'running')));
+      } else {
+        survivalPillEl.hidden = true;
+      }
+      if (shrinkEnabled && (state === 'running' || (state === 'paused' && pausedPhase === 'running')) && shrinkInset < maxShrinkInset() && shrinkLeft <= SHRINK_WARN_MS && shrinkLeft > 0) {
+        shrinkBadgeEl.hidden = false;
+        const sTxt = 'Shrink ' + Math.max(1, Math.ceil(shrinkLeft / 1000)) + 's';
+        if (shrinkBadgeEl.textContent !== sTxt) shrinkBadgeEl.textContent = sTxt;
+      } else if (shrinkEnabled && shrinkInset > 0) {
+        shrinkBadgeEl.hidden = false;
+        const sTxt = 'Zone −' + shrinkInset;
+        if (shrinkBadgeEl.textContent !== sTxt) shrinkBadgeEl.textContent = sTxt;
+      } else {
+        shrinkBadgeEl.hidden = true;
+      }
+    } else {
+      survivalPillEl.hidden = true;
+      shrinkBadgeEl.hidden = true;
+      const seconds = Math.ceil(timeLeft / 1000);
+      const clock = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+      if (clockEl.textContent !== clock) clockEl.textContent = clock;
+      clockEl.classList.toggle('ending', (state === 'running' || (state === 'paused' && pausedPhase === 'running')) && seconds <= 15);
+    }
     clockEl.classList.toggle('paused', state === 'paused');
 
-    let maxLen = START_LENGTH;
+    let maxLen = START_LENGTH, maxHearts = 0;
     const isMatchLive = state === 'running' || state === 'over' || (state === 'paused' && pausedPhase === 'running');
     if (isMatchLive) {
       for (const p of players) {
+        if (surv && p.eliminated) continue;
         const l = p.alive ? p.body.length : p.nextLength;
         if (l > maxLen) maxLen = l;
+        if (surv && p.hearts > maxHearts) maxHearts = p.hearts;
       }
     }
 
@@ -2568,14 +2936,29 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       const curLen = p.alive ? p.body.length : p.nextLength;
       const len = String(curLen);
       if (u.lenText !== len) { u.len.textContent = len; u.lenText = len; }
+      if (surv && u.hearts) {
+        const hk = p.hearts + '/' + startHearts;
+        if (u.heartsKey !== hk) {
+          u.hearts.innerHTML = renderHeartsMarkup(p.hearts, startHearts);
+          u.hearts.setAttribute('aria-label', p.hearts + ' of ' + startHearts + ' hearts');
+          u.heartsKey = hk;
+        }
+      }
       let st = '', cls = 'm-status';
       const frozenRun = state === 'running' || (state === 'paused' && pausedPhase === 'running');
-      if (!p.alive) {
+      if (p.eliminated) {
+        st = 'Out · #' + p.rank;
+        cls = 'm-status is-out';
+      } else if (!p.alive) {
         const sec = Math.max(1, Math.ceil(p.respawnIn / 1000));
-        st = p.lastHeadOn ? ('Head-on · ' + sec + 's') : (p.lastLoss > 0 ? ('−' + p.lastLoss + ' · Respawn ' + sec + 's') : ('Respawn ' + sec + 's'));
+        if (surv) {
+          st = (p.lastReason === 'starve' ? 'Starved · ' : '−1 ♥ · ') + sec + 's';
+        } else {
+          st = p.lastLoss > 0 ? ('−' + p.lastLoss + ' · Respawn ' + sec + 's') : ('Respawn ' + sec + 's');
+        }
         cls = 'm-status is-dead';
       } else if (p.invuln > 0 && frozenRun) {
-        st = 'Protected';
+        st = 'Shield ' + (p.invuln / 1000).toFixed(1) + 's';
         cls = 'm-status is-shield';
       } else if (padSeats.has(i)) {
         st = 'Gamepad';
@@ -2584,9 +2967,13 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
       }
       if (u.statusText !== st) { u.status.textContent = st; u.statusText = st; }
       if (u.statusCls !== cls) { u.status.className = cls; u.statusCls = cls; }
-      const dim = !p.alive;
+      const out = p.eliminated;
+      if (u.out !== out) { u.card.classList.toggle('out', out); u.out = out; }
+      const dim = !p.alive && !p.eliminated;
       if (u.dim !== dim) { u.card.classList.toggle('dim', dim); u.dim = dim; }
-      const leading = isMatchLive && maxLen > START_LENGTH && curLen === maxLen;
+      const leading = surv
+        ? (isMatchLive && !p.eliminated && maxHearts > 0 && p.hearts === maxHearts && curLen === maxLen)
+        : (isMatchLive && maxLen > START_LENGTH && curLen === maxLen);
       if (u.leading !== leading) { u.card.classList.toggle('leading', leading); u.leading = leading; }
     });
   }
@@ -2641,7 +3028,7 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     }).observe(hud);
   }
 
-  function drawSnake(body, prevTail, dir, t, color, alpha) {
+  function drawSnake(body, prevTail, dir, t, color, alpha, shieldFrac = 0) {
     const g = geometry, cell = g.cell, inset = Math.max(1,cell*.085), n = body.length;
     const pts = body.concat([prevTail]), u0 = 1-t, u1 = n-t, size = Math.max(1,cell-2*inset);
     const at = u => {
@@ -2651,8 +3038,22 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     const hp = at(u0), line = [hp];
     for (let k=Math.floor(u0)+1;k<u1;k++) line.push({ x:g.x+(pts[k].x+.5)*cell, y:g.y+(pts[k].y+.5)*cell });
     line.push(at(u1));
-    ctx.globalAlpha = alpha;
-    ctx.strokeStyle = color; ctx.lineWidth = size; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    if (shieldFrac > 0) {
+      // Steady translucent golden halo (zero eye-strain strobing)
+      ctx.globalAlpha = alpha * .26;
+      ctx.strokeStyle = palette.yellow;
+      ctx.lineWidth = size + Math.max(3, cell * .28);
+      ctx.beginPath(); ctx.moveTo(line[0].x,line[0].y);
+      for (let k=1;k<line.length;k++) ctx.lineTo(line[k].x,line[k].y);
+      ctx.stroke();
+    }
+    // Smoothly rise from 0.54 ghost opacity back to 1.0 in final 18% of shield
+    const bodyAlpha = shieldFrac > 0
+      ? alpha * (shieldFrac > .18 ? .54 : (.54 + .46 * (1 - shieldFrac / .18)))
+      : alpha;
+    ctx.globalAlpha = bodyAlpha;
+    ctx.strokeStyle = color; ctx.lineWidth = size;
     ctx.beginPath(); ctx.moveTo(line[0].x,line[0].y);
     for (let k=1;k<line.length;k++) ctx.lineTo(line[k].x,line[k].y);
     ctx.stroke();
@@ -2661,6 +3062,18 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     const eye = Math.max(1.5,cell*.075), along = cell*.20, across = cell*.19;
     for (const sign of [-1,1]) {
       ctx.fillRect(hp.x+dir[0]*along+dir[1]*across*sign-eye/2, hp.y+dir[1]*along+dir[0]*across*sign-eye/2, eye, eye);
+    }
+    if (shieldFrac > 0) {
+      // Crisp radial countdown arc around head showing exact remaining shield time
+      const rad = cell * .62;
+      ctx.globalAlpha = alpha * .22;
+      ctx.strokeStyle = palette.yellow;
+      ctx.lineWidth = Math.max(1.4, cell * .09);
+      ctx.beginPath(); ctx.arc(hp.x, hp.y, rad, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = alpha * .92;
+      ctx.beginPath();
+      ctx.arc(hp.x, hp.y, rad, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * shieldFrac);
+      ctx.stroke();
     }
   }
 
@@ -2707,6 +3120,38 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     }
 
     const dim = state === 'paused' ? .43 : (state === 'over' ? .58 : 1);
+    // Draw closed Survival border rings and calm 3-second orange warning for the next closing ring
+    if (shrinkInset > 0) {
+      const bpx = shrinkInset * cell;
+      ctx.globalAlpha = dim * .18;
+      ctx.fillStyle = palette.orange;
+      ctx.fillRect(g.x, g.y, g.width, bpx);
+      ctx.fillRect(g.x, g.y + g.height - bpx, g.width, bpx);
+      ctx.fillRect(g.x, g.y + bpx, bpx, g.height - 2 * bpx);
+      ctx.fillRect(g.x + g.width - bpx, g.y + bpx, bpx, g.height - 2 * bpx);
+      ctx.globalAlpha = dim * .58;
+      ctx.strokeStyle = palette.orange;
+      ctx.lineWidth = Math.max(1.2, cell * .08);
+      ctx.strokeRect(g.x + bpx - .5, g.y + bpx - .5, g.width - 2 * bpx + 1, g.height - 2 * bpx + 1);
+    }
+    if (isShrinkWarning() && (state === 'running' || (state === 'paused' && pausedPhase === 'running'))) {
+      const w0 = shrinkInset * cell;
+      const innerW = g.width - 2 * w0, innerH = g.height - 2 * w0;
+      const prog = 1 - Math.max(0, Math.min(1, shrinkLeft / SHRINK_WARN_MS));
+      ctx.globalAlpha = dim * (.08 + .10 * prog);
+      ctx.fillStyle = palette.orange;
+      ctx.fillRect(g.x + w0, g.y + w0, innerW, cell);
+      ctx.fillRect(g.x + w0, g.y + w0 + innerH - cell, innerW, cell);
+      ctx.fillRect(g.x + w0, g.y + w0 + cell, cell, innerH - 2 * cell);
+      ctx.fillRect(g.x + w0 + innerW - cell, g.y + w0 + cell, cell, innerH - 2 * cell);
+      ctx.save();
+      ctx.globalAlpha = dim * .55;
+      ctx.strokeStyle = palette.orange;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.strokeRect(g.x + w0 + cell - .5, g.y + w0 + cell - .5, innerW - 2 * cell + 1, innerH - 2 * cell + 1);
+      ctx.restore();
+    }
     const inset = Math.max(1, cell * .085);
     for (const obstacle of obstacles) {
       const fading = Math.min(1, (matchTime - obstacle.born) / 200, (obstacle.expires - matchTime) / 350);
@@ -2736,11 +3181,11 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     const t = frozenRun ? Math.min(1,accumulator/stepInterval()) : 1;
     players.forEach((p,i) => {
       const col = COLORS[i % COLORS.length];
-      if (p.ghost) drawSnake(p.ghost.body,p.ghost.prevTail,p.ghost.dir,1,col,dim*.6*(1-p.ghost.age/600));
+      if (p.ghost) drawSnake(p.ghost.body,p.ghost.prevTail,p.ghost.dir,1,col,dim*.6*(1-p.ghost.age/600),0);
       if (p.alive) {
-        const blink = p.invuln>0 && frozenRun ? (Math.floor(p.invuln/120)%2 ? .35 : .7) : 1;
-        drawSnake(p.body,p.prevTail,p.dir,p.moved ? t : 1,col,dim*blink);
-      } else if (p.plan) drawPreview(p,col);
+        const sFrac = (p.invuln > 0 && frozenRun) ? Math.max(0, Math.min(1, p.invuln / INVULN_MS)) : 0;
+        drawSnake(p.body,p.prevTail,p.dir,p.moved ? t : 1,col,dim,sFrac);
+      } else if (p.plan && !p.eliminated) drawPreview(p,col);
     });
     players.forEach((p,i) => {
       if (!p.crashPop) return;
@@ -2771,9 +3216,12 @@ window.snakePlaceBody = function placeBody(cols, rows, length, blockedGrid, trie
     if (state === 'ready') {
       drawPlaque(Math.max(360, cell * 30), Math.max(106, cell * 7.4));
       text('Press Space or tap to start',cx,cy-cell*1.6,Math.min(30,cell*1.75),palette.white,.94);
+      const modeTag = isSurvival()
+        ? ('Survival · ' + startHearts + '♥ · Decay ' + (decayTier === 'off' ? 'Off' : decayTier[0].toUpperCase() + decayTier.slice(1)) + (shrinkEnabled ? ' · Shrink' : ''))
+        : (matchMinutes + 'm Timed');
       const summary = roster.length <= 4
         ? roster.map((r,i) => playerFullName(i) + (isHumanRole(r) ? ' (' + roleLabel(r) + ')' : '')).join('  ·  ')
-        : (humanCount + (humanCount === 1 ? ' Human' : ' Humans') + '  ·  ' + aiTiers.length + ' AI  ·  ' + matchMinutes + 'm');
+        : (humanCount + (humanCount === 1 ? ' Human' : ' Humans') + '  ·  ' + aiTiers.length + ' AI  ·  ' + modeTag);
       text(summary,cx,cy+cell*.6,Math.min(15.5,cell*.9),palette.white,.62);
       text('Click AI tier badges above · R reset · V overlay · L AI Lab',cx,cy+cell*2.4,Math.min(13.5,cell*.8),palette.white,.42);
     } else if (state === 'countdown') {

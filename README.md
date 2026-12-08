@@ -13,7 +13,10 @@ A minimal dark-serif browser Snake game with exact algorithmic AI solvers for 1P
 
 ### Multiplayer (`2–12` Snakes)
 - **Flexible roster:** `0–2` human players plus `0` or more AI snakes (at least `2` snakes total).
-- **Match rules:** Configurable `1–60` minute timed match (default `3` min, pausable) ramping steadily from `10` to `14` cells/s, configurable dynamic obstacles (`0–40` groups, 10-step head clearance), `20%` length penalty on crash (`2` per `10` length, min `2`, floor `2`) + 3 s respawn + 2 s protection (protected snakes pass through snakes and obstacles; only walls kill), `0` penalty on head-on collisions, and in `3+` snake matches the lost length drops as contestable food along the fallen snake's body (no drops in `2`-snake matches).
+- **Two match modes (both pausable, with `0–40` optional dynamic obstacles and `10 → 14` cells/s ramp):**
+  - **Timed:** configurable `1–60` minute countdown (default `3` min); longest snake at `0:00` wins. Any crash (including head-on collisions) loses `20%` length (`2` per `10` length, min `2`, floor `2`), with `3+` snake matches dropping lost length as contestable corpse food along the fallen body.
+  - **Survival:** count-up clock with configurable `1–10` Hearts (default `3`); last snake with hearts remaining wins. Crashing (including head-on) costs `1` heart while preserving your length as hunger reserve (`3+` snake matches drop `2` corpse foods, or `1` at Length `2`). Features a single shared **Global Decay** timer in the top bar with difficulty presets (`Off`, `Easy` 20s grace / −2 per 14s, `Normal` 15s grace / −2 per 9s, `Hard` 10s grace / −2 per 5s; starving at Length `2` costs `1` heart) and an optional **Shrinking Border** (`On`/`Off`, closing 1 ring every `15s` after a `30s` grace period with a 3-second orange edge warning down to a `10×10` center arena).
+- **Respawn & Shield:** surviving snakes revive after `3s` with a `2s` non-flashing translucent golden shield and radial head countdown ring (pass through snakes and obstacles and skip Decay pulses; walls and closed borders still kill).
 - **Four calibrated AI tiers:**
   - `Easy`: slightly below average human (~200 ms cut-off lag, obstacle-aware BFS, 10-cell dead-end check, loose target lock, casual turns).
   - `Medium`: solid human level (~100 ms cut-off lag, nearest-food BFS, 18-cell pocket safety, mild turn cadence).
