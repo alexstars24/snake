@@ -47,10 +47,10 @@
   const AI_TIERS = ['easy', 'medium', 'hard', 'optimal'];
   const TIER_LABEL = { easy:'Novice', medium:'Skilled', hard:'Master', optimal:'Optimal' };
   const TIER_TIP = {
-    easy:    'Novice · Casual human beginner (~200 ms lag, smooth L-path obstacle BFS with natural turn overshoot & 8-cell dead-end check).',
-    medium:  'Skilled · Solid human player (~100 ms lag, skips opponent-claimed food, smooth L-path BFS, 16-cell safety & shrink/starvation dodge).',
-    hard:    'Master · Sharp competitive player (0 ms reflex, exact Voronoi + 2-food clusters, active opponent cut-off blocking & tail-safe flood-fill).',
-    optimal: 'Optimal · Win-probability Apex engine (exact release grids, tail-safe/split guard, 3-food Bellman tours, starvation denial, 5-ply Alpha-Beta, opponent squeezing & winning sacrifice trades).'
+    easy:    'Novice · Casual human beginner (~200–300 ms fluctuating lag, wide focus swings, smooth L-path BFS with variable turn overshoot & 5–11 cell check).',
+    medium:  'Skilled · Solid human player (~100 ms lag with moderate focus swings, eyeballs opponent food races, smooth L-path BFS & 12–21 cell safety).',
+    hard:    'Master · Sharp competitive player (0 ms reflex with subtle tempo swings, exact Voronoi + 2-food clusters, cut-off blocking & tail-safe flood-fill).',
+    optimal: 'Optimal · Pure optimal Apex engine (zero delay, zero variance: exact release grids, tail-safe/split guard, 3-food Bellman tours, starvation denial, 5-ply Alpha-Beta, opponent squeezing & winning sacrifice trades).'
   };
   const CONFIG_STORAGE = 'snake-multi-config-v1';
   const START_SPEED = 10, MAX_SPEED = 14;
