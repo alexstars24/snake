@@ -696,7 +696,7 @@
     const relTime = build1PReleaseTime(cols, rows, snake, obstacles);
     const lethalNow = build1PLethal(cols, rows, snake, obstacles, false);
     const obsGrid = build1PLethal(cols, rows, [], obstacles, true);
-    const urgentTimed = difficulty === timedMode && typeof timeRemaining === 'number' && timeRemaining < 12000;
+    const urgentTimed = difficulty === timedMode && typeof timeRemaining === 'number' && timeRemaining < 5500;
 
     let bestSafePath = null;
     let bestSafeScore = -1e9;
@@ -920,10 +920,10 @@
     const hx = me.body[0].x, hy = me.body[0].y;
     const minSpace = Math.min(me.body.length, 6);
 
-    // Loose target lock (80% nearest food, 20% random visible food)
+    // Loose target lock (75% nearest food, 25% random visible food)
     if (!mem.target || !foods.some(f => f.x === mem.target.x && f.y === mem.target.y)) {
       if (foods.length) {
-        if (foods.length > 1 && Math.random() < 0.20) {
+        if (foods.length > 1 && Math.random() < 0.25) {
           mem.target = foods[Math.floor(Math.random() * foods.length)];
         } else {
           let bestF = foods[0], bestD = manhattan(hx, hy, bestF.x, bestF.y);
@@ -955,8 +955,8 @@
       (!a.safe ? b.count - a.count : a.dist - b.dist))));
 
     let pick = opts[0];
-    // Casual human inertia: 22% chance to keep going straight 1 extra step if straight is also safe & non-warning
-    if (!pick.isStraight && pick.safe && Math.random() < 0.22) {
+    // Casual human inertia: 26% chance to keep going straight 1 extra step if straight is also safe & non-warning
+    if (!pick.isStraight && pick.safe && Math.random() < 0.26) {
       const straight = opts.find(o => o.isStraight && o.safe && !o.warn);
       if (straight) pick = straight;
     }
@@ -1076,19 +1076,19 @@
     if (tLeft <= 15000 && leadMargin >= 4) {
       return { val: -deathCost * 1.55, killLine: false };
     }
-    // Trailing against the key rival (leader) who is longer: trading crashes swings relative score in our favor!
-    if (keyRival && leadMargin <= 0 && netSwing >= 2) {
-      const urg = tLeft <= 20000 ? 1.45 : 1.0;
-      const oppCost = isFFA ? 2400 : 750;
-      const val = (netSwing * 1900 - oppCost) * urg;
-      return { val, killLine: val > 1200 };
+    // Trailing against a MUCH longer key rival (netSwing >= 4, e.g. leader 50 loses 10 vs our 30 loses 6):
+    // deliberate sacrifice trade swings relative score cleanly in our favor!
+    if (keyRival && leadMargin <= -2 && netSwing >= 4 && (!isFFA || tLeft <= 25000)) {
+      const urg = tLeft <= 15000 ? 1.5 : 1.0;
+      const oppCost = isFFA ? 3200 : 1800;
+      const val = (netSwing * 1650 - oppCost) * urg;
+      return { val, killLine: val > 1800 };
     }
     if (!isFFA) {
-      const val = netSwing * 2000 - (leadMargin > 0 ? 4400 : 1800);
-      return { val, killLine: false };
+      return { val: killReward * 0.60 - deathCost, killLine: false };
     }
     // Timed FFA non-winning head-on: third parties farm freely during our 3s respawn
-    return { val: (oppLoss * (keyRival ? 0.6 : 0.25) - myLoss * 1.35 - 3.0) * 2000, killLine: false };
+    return { val: killReward * (keyRival ? 0.38 : 0.18) - deathCost * 1.15, killLine: false };
   }
 
   // Length-as-Life Survival food utility:
@@ -1125,6 +1125,11 @@
       const milestoneBoost = (len === 14 || len === 15) ? 0.25 : 0;
       return { safeLen: targetLen, foodScale: Math.max(0.85, 1.35 * frac + milestoneBoost), eatBonus: 0, avoidFood: false, urgent: false };
     }
+    // Never refuse food if an opponent is on the brink of starving to Decay — steal their lifeline food to eliminate them!
+    const oppStarving = oppMinLen > 0 && oppMinLen <= 3 && (decaySoon || suddenDeath || (decayTicks > 0 && decayTicks <= 38));
+    if (oppStarving && len < 30) {
+      return { safeLen: targetLen, foodScale: oppMinLen <= 2 ? 1.55 : 1.15, eatBonus: 0, avoidFood: false, urgent: false };
+    }
     // Only actively avoid food when both oversized for the live arena AND comfortably ahead of every opponent
     const maxComfort = Math.min(26, Math.max(16, Math.round(liveArea * 0.14)));
     const safelyAhead = !oppMaxLen || len >= oppMaxLen + 6;
@@ -1142,18 +1147,31 @@
     const mem = getAIMem(me);
     const isSurvival = mode === 'survival';
     const bm = getLiveBoundsMetrics(cols, rows, bounds);
-    // Skilled (solid human): ~100ms (1-tick) cut-off lag, obstacle-aware BFS to nearest food,
-    // 18-cell pocket check, mild 18% cadence; in Survival responds to starvation & shrink edges and avoids extreme bloat.
+    // Skilled (solid human): ~100ms (1-tick) cut-off lag, locked-target obstacle-aware BFS (switches only if a much closer food spawns),
+    // 14-cell pocket safety, natural 24% straight cadence, and basic Survival shrink/starvation response.
     const perceived = buildDelayedLethal(cols, rows, players, meIdx, 1, mem, obstacles, bounds);
     blockReverseCell(perceived, cols, rows, me);
     const hx = me.body[0].x, hy = me.body[0].y;
-    const minSpace = Math.min(me.body.length + 2, 16);
+    const minSpace = Math.min(me.body.length + 2, isSurvival ? 18 : 14);
     const urgentStarve = isSurvival && ((decaySoon && me.body.length <= 2) || me.body.length <= 3);
     const onWarnNow = !!(shrinkSoon && isWarningEdge(hx, hy, bm, shrinkDelta));
-    const bloatedSurvival = isSurvival && me.body.length >= 20 && bm.area <= 180;
+    const bloatedSurvival = isSurvival && me.body.length >= 22 && bm.area <= 180;
 
-    if (!bloatedSurvival) {
-      const path = bfsPath(cols, rows, hx, hy, foods, perceived, null);
+    // Human-like target commitment: stick to current food unless gone or another food is clearly closer
+    let nearest = null, nearestD = 9999;
+    for (let f = 0; f < foods.length; f++) {
+      const d = manhattan(hx, hy, foods[f].x, foods[f].y);
+      if (d < nearestD) { nearestD = d; nearest = foods[f]; }
+    }
+    const switchDelta = isSurvival ? 2 : 5;
+    const targetAlive = mem.target && foods.some(f => f.x === mem.target.x && f.y === mem.target.y);
+    if (!targetAlive || (nearest && nearestD + switchDelta < manhattan(hx, hy, mem.target.x, mem.target.y))) {
+      mem.target = nearest;
+    }
+
+    if (!bloatedSurvival && foods.length) {
+      const targets = mem.target ? [mem.target] : foods;
+      const path = bfsPath(cols, rows, hx, hy, targets, perceived, null) || bfsPath(cols, rows, hx, hy, foods, perceived, null);
       if (path && path.length) {
         const first = path[0];
         if (!(shrinkSoon && isWarningEdge(first.x, first.y, bm, shrinkDelta))) {
@@ -1161,8 +1179,9 @@
           if (ff.count >= (urgentStarve ? 3 : minSpace)) {
             const moveDir = [first.x - hx, first.y - hy];
             const isStraight = moveDir[0] === me.dir[0] && moveDir[1] === me.dir[1];
-            // Mild human turn cadence (skip random delay when urgently starving or escaping a closing border)
-            if (!urgentStarve && !onWarnNow && !isStraight && path.length > 2 && Math.random() < 0.22) {
+            // Natural human turn cadence (skip random delay when urgently starving or escaping a closing border)
+            const cadence = isSurvival ? 0.18 : 0.28;
+            if (!urgentStarve && !onWarnNow && !isStraight && path.length > 2 && Math.random() < cadence) {
               const sx = hx + me.dir[0], sy = hy + me.dir[1];
               if (sx >= 0 && sx < cols && sy >= 0 && sy < rows && !perceived[sy * cols + sx] && !(shrinkSoon && isWarningEdge(sx, sy, bm, shrinkDelta))) {
                 const sff = floodFill(cols, rows, sx, sy, perceived, minSpace + 4, -1, false, false);
@@ -1178,11 +1197,6 @@
     }
 
     const cands = relDirs(me.dir);
-    let nearest = null, bestD = 9999;
-    for (let f = 0; f < foods.length; f++) {
-      const d = manhattan(hx, hy, foods[f].x, foods[f].y);
-      if (d < bestD) { bestD = d; nearest = foods[f]; }
-    }
     let best = null;
     for (let i = 0; i < 3; i++) {
       const nx = hx + cands[i][0], ny = hy + cands[i][1];
@@ -1496,10 +1510,9 @@
     const livingN = isSurvival ? players.reduce((a, p) => a + (p.eliminated ? 0 : 1), 0) : players.length;
     const isFFA = livingN >= 3;
     const bm = getLiveBoundsMetrics(cols, rows, bounds);
-    // Respect obstacles/bodies in final 350ms of shield (no full landing planner like Optimal, but uses early shield cleanly)
-    const ignoreShield = me.invuln <= 350;
+    // Keep ignoreInvulnSafety=true because Master has no shield-landing planner (avoids expiring inside obstacles/bodies)
     scratch.ensure(cols * rows);
-    const lethalMe = buildMultiLethal(cols, rows, players, meIdx, ignoreShield, obstacles, bounds, scratch.lethalMe);
+    const lethalMe = buildMultiLethal(cols, rows, players, meIdx, true, obstacles, bounds, scratch.lethalMe);
     blockReverseCell(lethalMe, cols, rows, me);
     const blockedOpp = buildOppBlockedGrid(cols, rows, players, meIdx, obstacles, bounds, scratch.blockedOpp);
     const hx = me.body[0].x, hy = me.body[0].y;
@@ -1507,62 +1520,70 @@
     const myTail = me.body[me.body.length - 1];
     const tailIdx = myTail.y * cols + myTail.x;
 
-    // Master only eases off food when oversized in a tight non-Final box (never hands Final 10x10 food to opponents)
-    const skipFood = isSurvival && !suddenDeath && bm.area <= 180 && me.body.length >= 24;
+    // Master only eases off food when oversized in a tight non-Final box (never hands Final 10x10 food or starving-opp food away)
+    let oppStarving = false;
+    if (isSurvival && (decaySoon || suddenDeath)) {
+      for (let i = 0; i < players.length; i++) {
+        if (i !== meIdx && players[i].alive && players[i].body.length <= 3) { oppStarving = true; break; }
+      }
+    }
+    const skipFood = isSurvival && !suddenDeath && !oppStarving && bm.area <= 180 && me.body.length >= 24;
     const urgentStarve = isSurvival && (me.body.length <= 3 || (decaySoon && me.body.length <= 4));
 
     let targetFood = null;
-    if (!skipFood) {
-      // Exact Voronoi win-probability + 2-food local cluster bonus (distinct from Skilled's blind nearest-food BFS & Optimal's 3-food Bellman tour)
+    if (!skipFood && foods.length) {
+      // Exact Voronoi win-probability + 2-food local cluster + contested-steal awareness (tries #1 then #2 food if blocked!)
       const vor = computeMultiVoronoi(cols, rows, players, meIdx, { x: hx, y: hy }, lethalMe, blockedOpp, false);
-      let bestTargetScore = -1e9;
+      const ranked = [];
       for (let f = 0; f < foods.length; f++) {
         const fi = foods[f].y * cols + foods[f].x;
         const dMe = vor.distMe[fi];
         if (dMe >= 1e8) continue;
         const dOpp = vor.distOpp[fi];
-        const pWin = Math.max(0.20, winProbForMargin(dOpp - dMe, isFFA));
-        let sc = pWin * gPow(dMe) * (foods[f].drop ? 1.08 : 1.0);
-        // 2-food cluster bonus: prefer foods that chain smoothly into a nearby second food
+        const margin = dOpp - dMe;
+        const pWin = Math.max(0.18, winProbForMargin(margin, isFFA));
+        const stealBoost = (margin >= 0 && dOpp <= dMe + 4) ? (oppStarving ? 1.30 : 1.15) : 1.0;
+        let sc = pWin * gPow(dMe) * (foods[f].drop ? 1.08 : 1.0) * stealBoost;
         if (foods.length > 1 && pWin >= 0.45) {
           let bestNext = 0;
           for (let g = 0; g < foods.length; g++) {
             if (g === f) continue;
             const d2 = manhattan(foods[f].x, foods[f].y, foods[g].x, foods[g].y);
             if (d2 <= 14) {
-              const v2 = 0.55 * gPow(dMe + d2) * (foods[g].drop ? 1.08 : 1.0);
+              const v2 = 0.58 * gPow(dMe + d2) * (foods[g].drop ? 1.08 : 1.0);
               if (v2 > bestNext) bestNext = v2;
             }
           }
           sc += bestNext;
         }
-        if (sc > bestTargetScore) { bestTargetScore = sc; targetFood = foods[f]; }
+        ranked.push({ food: foods[f], sc });
       }
+      ranked.sort((a, b) => b.sc - a.sc);
+      if (ranked.length) targetFood = ranked[0].food;
 
-      const targets = targetFood ? [targetFood] : foods;
-      const path = bfsPath(cols, rows, hx, hy, targets, lethalMe, null) || bfsPath(cols, rows, hx, hy, foods, lethalMe, null);
       const minSpace = Math.min(me.body.length + 2, 24);
-
-      if (path && path.length) {
+      const tryCount = Math.min(ranked.length, 2);
+      for (let r = 0; r < tryCount; r++) {
+        const path = bfsPath(cols, rows, hx, hy, [ranked[r].food], lethalMe, null);
+        if (!path || !path.length) continue;
         const first = path[0];
         const fi = first.y * cols + first.x;
         const warnFirst = shrinkSoon && isWarningEdge(first.x, first.y, bm, shrinkDelta);
-        if (!warnFirst && (urgentStarve || !oppNext.has(fi))) {
-          let onward = 0;
-          for (let k = 0; k < 4; k++) {
-            const ex = first.x + ORTHO[k][0], ey = first.y + ORTHO[k][1];
-            if ((ex === hx && ey === hy) || outOfBounds(ex, ey, cols, rows, bounds)) continue;
-            if (!lethalMe[ey * cols + ex]) onward++;
-          }
-          const ff = floodFill(cols, rows, first.x, first.y, lethalMe, minSpace + 8, tailIdx, false, false);
-          const safeEnough = urgentStarve ? (ff.count >= 2 && (onward > 0 || path.length === 1)) : (onward > 0 && (ff.count >= minSpace || ff.reachedTarget));
-          if (safeEnough) {
-            return {
-              dir: [first.x - hx, first.y - hy],
-              intent: urgentStarve ? 'Hunger race' : 'Voronoi race',
-              debug: { head: me.body[0], path, safeCount: ff.count }
-            };
-          }
+        if (warnFirst || (!urgentStarve && oppNext.has(fi))) continue;
+        let onward = 0;
+        for (let k = 0; k < 4; k++) {
+          const ex = first.x + ORTHO[k][0], ey = first.y + ORTHO[k][1];
+          if ((ex === hx && ey === hy) || outOfBounds(ex, ey, cols, rows, bounds)) continue;
+          if (!lethalMe[ey * cols + ex]) onward++;
+        }
+        const ff = floodFill(cols, rows, first.x, first.y, lethalMe, minSpace + 8, tailIdx, false, false);
+        const safeEnough = urgentStarve ? (ff.count >= 2 && (onward > 0 || path.length === 1)) : (onward > 0 && (ff.count >= minSpace || ff.reachedTarget));
+        if (safeEnough) {
+          return {
+            dir: [first.x - hx, first.y - hy],
+            intent: urgentStarve ? 'Hunger race' : (oppStarving ? 'Food deny' : 'Voronoi race'),
+            debug: { head: me.body[0], path, safeCount: ff.count }
+          };
         }
       }
     }
@@ -1574,12 +1595,18 @@
       const nx = hx + cands[i][0], ny = hy + cands[i][1];
       if (outOfBounds(nx, ny, cols, rows, bounds) || lethalMe[ny * cols + nx]) continue;
       const ff = floodFill(cols, rows, nx, ny, lethalMe, Math.max(me.body.length + 14, 65), tailIdx, false, false);
+      let onward = 0;
+      for (let k = 0; k < 4; k++) {
+        const ex = nx + ORTHO[k][0], ey = ny + ORTHO[k][1];
+        if ((ex === hx && ey === hy) || outOfBounds(ex, ey, cols, rows, bounds)) continue;
+        if (!lethalMe[ey * cols + ex]) onward++;
+      }
       const dFood = targetFood ? manhattan(nx, ny, targetFood.x, targetFood.y) : 0;
       const dCenter = Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy);
       const ate = foods.some(f => f.x === nx && f.y === ny);
       const safeBonus = (ff.count >= minSpace || ff.reachedTarget) ? 1400 : 0;
       const warnPen = (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta)) ? 2600 : 0;
-      const score = safeBonus + ff.count * 24 + (ff.reachedTarget ? 480 : 0)
+      const score = safeBonus + ff.count * 24 + (ff.reachedTarget ? 900 : 0) + (onward === 0 ? -1800 : 0)
         - (oppNext.has(ny * cols + nx) ? (urgentStarve ? 450 : 1200) : 0)
         - warnPen
         + (urgentStarve && ate ? 900 : 0)
@@ -1803,9 +1830,23 @@
 
   // Exact 3-food ordered Bellman tour over top-6 foods. Reuses optional `cachedFields` (Map<cellIdx, Int16Array>)
   // computed at root so strategic candidate steps avoid redundant full-board BFSes.
-  function computeMultiFoodTour(cols, rows, foods, distMe, distOpp, blockedMe, isFFA, cachedFields) {
+  // Supports optional `tourOpts`: { denyMap: Map<cellIdx, mult>, contestedBoost: number } for Survival starvation denial & Timed steals!
+  function computeMultiFoodTour(cols, rows, foods, distMe, distOpp, blockedMe, isFFA, cachedFields, tourOpts) {
     const F = foods.length;
     if (!F) return { bestVal: 0, bestTarget: null, topFoods: [], secondarySum: 0, fieldMap: cachedFields || new Map() };
+    const denyMap = tourOpts && tourOpts.denyMap ? tourOpts.denyMap : null;
+    const contestedBoost = (tourOpts && tourOpts.contestedBoost) ? tourOpts.contestedBoost : 0;
+
+    const foodWeight = (fi, dMe, dOpp, drop) => {
+      let mult = drop ? 1.04 : 1.0;
+      const margin = dOpp - dMe;
+      if (contestedBoost > 0 && margin >= 1 && dOpp <= dMe + 5) mult += contestedBoost;
+      if (denyMap) {
+        const dm = denyMap.get(fi);
+        if (dm && margin >= -1) mult *= dm;
+      }
+      return mult;
+    };
 
     const ranked = [];
     for (let f = 0; f < F; f++) {
@@ -1814,13 +1855,14 @@
       if (dMe >= 1e8) continue;
       const dOpp = distOpp[fi];
       const margin = dOpp - dMe;
-      ranked.push({ f, fi, x: foods[f].x, y: foods[f].y, dMe, dOpp, margin, drop: !!foods[f].drop });
+      const mult = foodWeight(fi, dMe, dOpp, !!foods[f].drop);
+      ranked.push({ f, fi, x: foods[f].x, y: foods[f].y, dMe, dOpp, margin, drop: !!foods[f].drop, mult });
     }
     if (!ranked.length) return { bestVal: 0, bestTarget: null, topFoods: [], secondarySum: 0, fieldMap: cachedFields || new Map() };
 
     ranked.sort((a, b) => {
-      const sa = winProbForMargin(a.margin, isFFA) * gPow(a.dMe) * (a.drop ? 1.05 : 1.0);
-      const sb = winProbForMargin(b.margin, isFFA) * gPow(b.dMe) * (b.drop ? 1.05 : 1.0);
+      const sa = winProbForMargin(a.margin, isFFA) * gPow(a.dMe) * a.mult;
+      const sb = winProbForMargin(b.margin, isFFA) * gPow(b.dMe) * b.mult;
       return sb - sa;
     });
     const topK = Math.min(ranked.length, 6);
@@ -1847,7 +1889,7 @@
     for (let i = 0; i < topK; i++) {
       const r0 = ranked[i];
       const p0 = winProbForMargin(r0.margin, isFFA);
-      const v0 = p0 * FOOD_PTS * gPow(r0.dMe) * (r0.drop ? 1.04 : 1.0);
+      const v0 = p0 * FOOD_PTS * gPow(r0.dMe) * r0.mult;
       let bestFromI = v0;
 
       if (topK > 1 && p0 >= 0.30) {
@@ -1858,7 +1900,7 @@
           const arr1 = r0.dMe + d01;
           const r1 = ranked[j];
           const p1 = winProbForMargin(r1.dOpp - arr1, isFFA);
-          const v01 = v0 + p1 * FOOD_PTS * gPow(arr1) * (r1.drop ? 1.04 : 1.0);
+          const v01 = v0 + p1 * FOOD_PTS * gPow(arr1) * r1.mult;
           if (v01 > bestFromI) bestFromI = v01;
 
           if (topK > 2 && p1 >= 0.30) {
@@ -1869,7 +1911,7 @@
               const arr2 = arr1 + d12;
               const r2 = ranked[k];
               const p2 = winProbForMargin(r2.dOpp - arr2, isFFA);
-              const v012 = v01 + p2 * FOOD_PTS * gPow(arr2) * (r2.drop ? 1.04 : 1.0);
+              const v012 = v01 + p2 * FOOD_PTS * gPow(arr2) * r2.mult;
               if (v012 > bestFromI) bestFromI = v012;
             }
           }
@@ -1891,6 +1933,7 @@
         toNext,
         dOpp: ranked[i].dOpp,
         drop: ranked[i].drop,
+        mult: ranked[i].mult,
         pWin: winProbForMargin(ranked[i].margin, isFFA)
       });
     }
@@ -2081,7 +2124,7 @@
           const dOp = liveDOpp[k];
           if (d < 9000) {
             const p0 = winProbForMargin(dOp - d, isFFA);
-            const v0 = p0 * FOOD_PTS * gPow(d + pliesElapsed) * (tf.drop ? 1.04 : 1.0);
+            const v0 = p0 * FOOD_PTS * gPow(d + pliesElapsed) * (tf.mult || (tf.drop ? 1.04 : 1.0));
             let bestPair = v0;
             if (p0 >= 0.30 && tf.toNext) {
               for (let j = 0; j < kLen; j++) {
@@ -2091,7 +2134,7 @@
                 const arr1 = d + dd;
                 const tf1 = topFoods[j];
                 const p1 = winProbForMargin(liveDOpp[j] - arr1, isFFA);
-                const v01 = v0 + p1 * FOOD_PTS * gPow(arr1 + pliesElapsed) * (tf1.drop ? 1.04 : 1.0);
+                const v01 = v0 + p1 * FOOD_PTS * gPow(arr1 + pliesElapsed) * (tf1.mult || (tf1.drop ? 1.04 : 1.0));
                 if (v01 > bestPair) bestPair = v01;
               }
             }
@@ -2369,9 +2412,34 @@
       }
     }
 
+    // Build Survival starvation-denial map (steal the nearest lifeline food from any opponent about to starve to Decay!)
+    // and Timed contested-steal multiplier (stealing contested food doubles relative lead swing!).
+    let denyMap = null;
+    if (isSurvival && foods.length && (decaySoon || suddenDeath || (decayTicks > 0 && decayTicks <= 38))) {
+      for (let i = 0; i < N; i++) {
+        if (i === meIdx || !players[i].alive || players[i].body.length > 3) continue;
+        const oh = players[i].body[0];
+        let bestF = null, bestD = 9999;
+        for (let f = 0; f < foods.length; f++) {
+          const d = manhattan(oh.x, oh.y, foods[f].x, foods[f].y);
+          if (d < bestD) { bestD = d; bestF = foods[f]; }
+        }
+        if (bestF) {
+          if (!denyMap) denyMap = new Map();
+          const fi = bestF.y * cols + bestF.x;
+          const mult = players[i].body.length <= 2 ? 2.3 : 1.7;
+          if (!denyMap.has(fi) || mult > denyMap.get(fi)) denyMap.set(fi, mult);
+        }
+      }
+    }
+    const tourOpts = {
+      denyMap,
+      contestedBoost: !isSurvival ? (isFFA ? 0.08 : 0.14) : (suddenDeath ? 0.24 : 0)
+    };
+
     // Root Voronoi + exact 3-food Bellman tour (fields cached & reused across strategic candidates)
     const rootVor = computeMultiVoronoi(cols, rows, players, meIdx, { x: hx, y: hy }, lethalMe, blockedOpp, false);
-    const rootTour = computeMultiFoodTour(cols, rows, foods, rootVor.distMe, rootVor.distOpp, lethalMe, isFFA, null);
+    const rootTour = computeMultiFoodTour(cols, rows, foods, rootVor.distMe, rootVor.distOpp, lethalMe, isFFA, null, tourOpts);
     const rootGoal = rootTour.bestTarget;
     const topFoods = rootTour.topFoods;
     const rootFieldMap = rootTour.fieldMap;
@@ -2393,7 +2461,7 @@
     const oppIsKeyRival = !isFFA || (threat0Idx >= 0 && (threat0Idx === keyRivalIdx || (threat0 && threat0.body.length >= bestOppLen - 4)));
     const tLeftNum = typeof timeLeft === 'number' ? timeLeft : 999999;
     const leadingLate = !isSurvival && tLeftNum <= 15000 && leadMargin >= 4;
-    const trailingLate = !isSurvival && tLeftNum <= 20000 && leadMargin <= 0;
+    const trailingLate = !isSurvival && tLeftNum <= 14000 && leadMargin <= -2;
 
     let deathCost, killReward;
     if (isSurvival) {
@@ -2409,8 +2477,8 @@
     } else {
       const baseD = (myLoss + 2.5 + (isFFA ? myLoss * 0.4 : 0)) * 2000;
       const baseK = (oppLoss * (isFFA ? 0.9 : 1.0) + 2.5) * 2000;
-      const dMult = leadingLate ? 2.2 : (trailingLate && leadMargin <= -4 ? 0.72 : 1.0);
-      const kMult = isFFA ? (oppIsKeyRival ? (trailingLate ? 1.65 : 1.2) : 0.45) : (trailingLate ? 1.45 : 1.0);
+      const dMult = leadingLate ? 2.2 : (tLeftNum <= 10000 && leadMargin <= -6 ? 0.80 : 1.0);
+      const kMult = isFFA ? (oppIsKeyRival ? (trailingLate ? 1.45 : 1.12) : 0.65) : (trailingLate ? 1.30 : 1.0);
       deathCost = baseD * dMult;
       killReward = baseK * kMult;
     }
@@ -2566,7 +2634,7 @@
         }
 
         const vor = computeMultiVoronoi(cols, rows, sim.nextPlayers, meIdx, { x: nx, y: ny }, nextLethal, nextBlockedOpp, false);
-        const tour = computeMultiFoodTour(cols, rows, sim.nextFoods, vor.distMe, vor.distOpp, nextLethal, isFFA, rootFieldMap);
+        const tour = computeMultiFoodTour(cols, rows, sim.nextFoods, vor.distMe, vor.distOpp, nextLethal, isFFA, rootFieldMap, tourOpts);
 
         let score = 0;
         if (myFF.count < nextMe.body.length && !myFF.reachedTarget) {
@@ -2631,8 +2699,9 @@
 
         const allLost = tour.topFoods.length > 0 && tour.topFoods[0].pWin < 0.35;
         if (isSurvival) {
-          // Strong Voronoi territory & center dominance in Survival — especially when hunger reserve is full!
-          const survTerrMult = modeCtx.avoidFood ? 5.2 : (modeCtx.urgent ? 0.9 : 2.6);
+          // Strong Voronoi territory & center dominance in Survival — boosted when board has 0 foods (claim spawn control!)
+          const emptyBoost = foods.length === 0 ? 1.45 : 1.0;
+          const survTerrMult = (modeCtx.avoidFood ? 5.2 : (modeCtx.urgent ? 0.9 : 2.6)) * emptyBoost;
           if (livingN <= 2) {
             score += (vor.myTerr - vor.oppTerr) * terrNorm * survTerrMult;
           } else {
@@ -2645,9 +2714,10 @@
             const dTail = manhattan(nx, ny, myTail.x, myTail.y);
             if (staticFF.reachedTarget) score -= dTail * 18;
           } else {
-            score += ((sim.mAte ? FOOD_PTS : 0) + GAMMA * (tour.bestVal + tour.secondarySum)) * modeCtx.foodScale;
+            const ateDenyMult = (sim.mAte && denyMap) ? (denyMap.get(ny * cols + nx) || 1.0) : 1.0;
+            score += ((sim.mAte ? FOOD_PTS * ateDenyMult : 0) + GAMMA * (tour.bestVal + tour.secondarySum)) * modeCtx.foodScale;
           }
-          score -= (Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy)) * (shrinkSoon ? 22 : (tightArena ? 6 : (modeCtx.avoidFood ? 4 : 4)));
+          score -= (Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy)) * (shrinkSoon ? 22 : (tightArena ? 6 : 4));
         } else {
           const foodW = endgameLead ? 0.65 : (endgameTrail ? 1.25 : 1.0);
           if (N === 2) {
@@ -2667,6 +2737,7 @@
         }
       }
       if (isSurvival && modeCtx.urgent) intent = 'Hunger rush';
+      else if (bestMove && bestMove.target && denyMap && denyMap.has(bestMove.target.y * cols + bestMove.target.x)) intent = 'Starve deny';
       else if (bestMove && bestMove.squeezing) intent = 'Zone squeeze';
       else if (bestMove && bestMove.lootStage) intent = 'Loot stage';
       else if (isSurvival && modeCtx.avoidFood) intent = 'Space coil';
