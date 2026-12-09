@@ -1237,16 +1237,33 @@
   // Notices when an opponent is clearly closer to a food (eyeball judgment sharpens or slips with focus),
   // runs smooth L-path obstacle BFS with ~100ms base lag (0-200ms across hot/cold stretches), 12-21 cell safety & natural cadence.
   function chooseMultiMedium(state, meIdx) {
-    const { cols, rows, players, foods, obstacles, bounds, shrinkSoon, shrinkDelta, decaySoon, suddenDeath, mode } = state;
+    const { cols, rows, players, foods, obstacles, bounds, shrinkSoon, shrinkDelta, decaySoon, suddenDeath, mode, stepping } = state;
     const me = players[meIdx];
     const mem = getAIMem(me);
     const form = updateHumanForm(mem, 'medium');
     const isSurvival = mode === 'survival';
+    const isFFA = players.length >= 3;
     const delayTicks = suddenDeath ? (form < 0.05 ? 1 : 0) : (form < -0.55 ? 2 : 1);
     const bm = getLiveBoundsMetrics(cols, rows, bounds);
     const perceived = buildDelayedLethal(cols, rows, players, meIdx, delayTicks, mem, obstacles, bounds);
     blockReverseCell(perceived, cols, rows, me);
     const hx = me.body[0].x, hy = me.body[0].y;
+    // In 3+ snake brawls, add close-range peripheral reflex (dist <= 2) so Skilled does not blindly face-plant into
+    // cross-traffic, while keeping full 1-2 tick cut-off lag in 1v1 and at range so Master stays cleanly stronger.
+    if (isFFA && me.invuln <= 400) {
+      for (let pi = 0; pi < players.length; pi++) {
+        if (pi === meIdx || !players[pi].alive || players[pi].invuln > 400) continue;
+        const p = players[pi];
+        const holdTail = hasDuplicateTail(p.body) || (stepping && !stepping[pi]);
+        const end = holdTail ? p.body.length : p.body.length - 1;
+        for (let b = 0; b < end; b++) {
+          const c = p.body[b];
+          if (Math.abs(c.x - hx) + Math.abs(c.y - hy) <= 2 && c.x >= 0 && c.x < cols && c.y >= 0 && c.y < rows) {
+            perceived[c.y * cols + c.x] = 1;
+          }
+        }
+      }
+    }
     const myTailM = me.body[me.body.length - 1];
     const tailIdxM = myTailM.y * cols + myTailM.x;
     const minSpace = Math.min(me.body.length + 2, Math.max(8, Math.round((suddenDeath ? 11 : (isSurvival ? 16 : 15)) + form * 2.5)));
@@ -1258,39 +1275,56 @@
       if (i !== meIdx && players[i].alive && players[i].body.length > maxOppLenM) maxOppLenM = players[i].body.length;
     }
     const bloatedSurvival = isSurvival && !suddenDeath && me.body.length >= maxOppLenM + 6 && (me.body.length >= 28 || (me.body.length >= 22 && bm.area <= 200));
-    // Basic human glance at opponent's immediate forward square (absent when distracted/off-form)
-    const oppFront = new Set();
-    if (form > -0.35 && me.invuln <= 400) {
+    // Human traffic glance: tracks opponents' forward moves (and side turns for close snakes in 3+ brawls) + multi-snake convergence
+    const oppFront = new Map();
+    if ((form > -0.35 || isFFA) && me.invuln <= 400) {
       for (let i = 0; i < players.length; i++) {
         if (i === meIdx || !players[i].alive || players[i].invuln > 400) continue;
         const oh = players[i].body[0], od = players[i].dir;
-        const fx = oh.x + od[0], fy = oh.y + od[1];
-        if (!outOfBounds(fx, fy, cols, rows, bounds)) oppFront.add(fy * cols + fx);
+        const dH = manhattan(hx, hy, oh.x, oh.y);
+        if (isFFA && dH <= 4) {
+          const oc = relDirs(od);
+          for (let k = 0; k < 3; k++) {
+            const fx = oh.x + oc[k][0], fy = oh.y + oc[k][1];
+            if (!outOfBounds(fx, fy, cols, rows, bounds)) {
+              const fi = fy * cols + fx;
+              oppFront.set(fi, (oppFront.get(fi) || 0) + 1);
+            }
+          }
+        } else {
+          const fx = oh.x + od[0], fy = oh.y + od[1];
+          if (!outOfBounds(fx, fy, cols, rows, bounds)) {
+            const fi = fy * cols + fx;
+            oppFront.set(fi, (oppFront.get(fi) || 0) + 1);
+          }
+        }
       }
     }
 
-    // Human-like food selection: skip apples that an opponent is visibly closer to (margin varies with focus),
-    // and pick the nearest winnable apple (falling back to nearest overall only if all apples are farther).
-    const oppDistTo = (fx, fy) => {
-      let best = 9999;
+    // Human-like food selection: skip apples that an opponent is visibly closer to AND avoid crowded brawl apples in 3+ snake matches
+    const oppInfoTo = (fx, fy) => {
+      let best = 9999, crowd = 0;
       for (let i = 0; i < players.length; i++) {
         if (i === meIdx || !players[i].alive) continue;
         const d = manhattan(players[i].body[0].x, players[i].body[0].y, fx, fy);
         if (d < best) best = d;
+        if (d <= 5) crowd++;
       }
-      return best;
+      return { best, crowd };
     };
-    let bestWin = null, bestWinD = 9999, nearest = null, nearestD = 9999;
+    let bestWin = null, bestWinScore = 9999, nearest = null, nearestD = 9999;
     for (let f = 0; f < foods.length; f++) {
       const fx = foods[f].x, fy = foods[f].y;
       const dMe = manhattan(hx, hy, fx, fy);
       if (dMe < nearestD) { nearestD = dMe; nearest = foods[f]; }
-      const dOpp = oppDistTo(fx, fy);
-      if (dMe < dOpp + skipMargin && dMe < bestWinD) { bestWinD = dMe; bestWin = foods[f]; }
+      const oi = oppInfoTo(fx, fy);
+      const crowdPen = (isFFA && oi.crowd >= 2) ? oi.crowd * 4 : 0;
+      const effD = dMe + crowdPen;
+      if (dMe < oi.best + skipMargin && effD < bestWinScore) { bestWinScore = effD; bestWin = foods[f]; }
     }
     const preferred = bestWin || nearest;
     const targetAlive = mem.target && foods.some(f => f.x === mem.target.x && f.y === mem.target.y);
-    const targetLost = targetAlive && bestWin && (oppDistTo(mem.target.x, mem.target.y) + skipMargin <= manhattan(hx, hy, mem.target.x, mem.target.y));
+    const targetLost = targetAlive && bestWin && (oppInfoTo(mem.target.x, mem.target.y).best + skipMargin <= manhattan(hx, hy, mem.target.x, mem.target.y));
     const switchDelta = isSurvival ? 3 : 6;
     if (!targetAlive || targetLost || (preferred && manhattan(hx, hy, preferred.x, preferred.y) + switchDelta < manhattan(hx, hy, mem.target.x, mem.target.y))) {
       mem.target = preferred;
@@ -1343,7 +1377,8 @@
       const dCenter = Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy);
       const ate = bloatedSurvival && foods.some(f => f.x === nx && f.y === ny);
       const warnPen = (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta)) ? 520 : 0;
-      const frontPen = (!urgentStarve && oppFront.has(ny * cols + nx)) ? 320 : 0;
+      const fCnt = oppFront.get(ny * cols + nx) || 0;
+      const frontPen = (!urgentStarve && fCnt > 0) ? (fCnt * 420 + (fCnt >= 2 ? 450 : 0)) : 0;
       const straightTie = (cands[i][0] === me.dir[0] && cands[i][1] === me.dir[1]) ? 3 : 0;
       const sc = ff.count * 20 + (tailSafeM ? 320 : 0) + (onward === 0 ? -900 : 0) + straightTie
         - (bloatedSurvival ? (ate ? 300 : 0) + dCenter * 5 : dFood * (urgentStarve ? 14 : 4))
@@ -1364,9 +1399,9 @@
   }
 
   function collectOppNextHeads(cols, rows, players, meIdx) {
-    const set = new Set();
+    const map = new Map();
     const me = players[meIdx];
-    if (me.invuln > 400) return set;
+    if (me.invuln > 400) return map;
     for (let i = 0; i < players.length; i++) {
       if (i === meIdx) continue;
       const q = players[i];
@@ -1374,10 +1409,13 @@
       const oc = relDirs(q.dir);
       for (let k = 0; k < 3; k++) {
         const ox = q.body[0].x + oc[k][0], oy = q.body[0].y + oc[k][1];
-        if (ox >= 0 && ox < cols && oy >= 0 && oy < rows) set.add(oy * cols + ox);
+        if (ox >= 0 && ox < cols && oy >= 0 && oy < rows) {
+          const idx = oy * cols + ox;
+          map.set(idx, (map.get(idx) || 0) + 1);
+        }
       }
     }
-    return set;
+    return map;
   }
 
   function buildOppBlockedGrid(cols, rows, players, meIdx, obstacles, bounds, dst) {
@@ -1747,7 +1785,16 @@
         const pWin = Math.max(0.18, winProbForMargin(margin, isFFA));
         const stealBoost = (margin >= 1 && dOpp <= dMe + 4) ? (oppStarving ? 1.32 : 1.16) : 1.0;
         const expBoost = (fDepth > 0 && shrinkTicks <= 42) ? 1.15 : 1.0;
-        let sc = pWin * gPow(dMe) * (foods[f].drop ? 1.08 : 1.0) * stealBoost * expBoost;
+        let crowdDisc = 1.0;
+        if (isFFA && dMe >= 2) {
+          let nearF = 0;
+          for (let pi = 0; pi < players.length; pi++) {
+            if (pi === meIdx || !players[pi].alive) continue;
+            if (manhattan(players[pi].body[0].x, players[pi].body[0].y, foods[f].x, foods[f].y) <= dMe + 3) nearF++;
+          }
+          if (nearF >= 2) crowdDisc = nearF >= 3 ? 0.65 : 0.80;
+        }
+        let sc = pWin * gPow(dMe) * (foods[f].drop ? 1.08 : 1.0) * stealBoost * expBoost * crowdDisc;
         if (foods.length > 1 && pWin >= 0.45 && form > -0.20) {
           let bestNext = 0;
           for (let g = 0; g < foods.length; g++) {
@@ -1815,8 +1862,10 @@
       const wDepth = (shrinkDelta && shrinkTicks < 999) ? warnEdgeDepth(nx, ny, bm, shrinkDelta) : 0;
       const warnPen = (wDepth > 0 && shrinkTicks <= wDepth + 9) ? 2800 : 0;
       const straightTie = (cands[i][0] === me.dir[0] && cands[i][1] === me.dir[1]) ? 4 : 0;
+      const oppCntH = oppNext.get(ny * cols + nx) || 0;
+      const oppPenH = oppCntH > 0 ? (oppCntH * (urgentStarve ? 450 : 1200) + (oppCntH >= 2 ? 900 : 0)) : 0;
       const score = safeBonus + ff.count * 24 + (tailSafeH ? 900 : 0) + (onward === 0 ? -1800 : 0) + straightTie
-        - (oppNext.has(ny * cols + nx) ? (urgentStarve ? 450 : 1200) : 0)
+        - oppPenH
         - warnPen
         + (urgentStarve && ate ? 900 : 0)
         - (skipFood ? (ate ? 550 : 0) + dCenter * 8 : dFood * (urgentStarve ? 18 : 6));
@@ -2114,6 +2163,16 @@
         if (fy + 1 < rows && !blockedMe[fi + cols]) exits++;
         if (fy > 0 && !blockedMe[fi - cols]) exits++;
         if (exits <= 1) mult *= (isSurvival ? 0.30 : 0.48);
+      }
+      // FFA mosh-pit discounting: when 2+ distinct opponents converge on an apple, prefer clean flank apples & sweep corpses!
+      if (isFFA && tourOpts && tourOpts.players && dMe >= 2) {
+        const pl = tourOpts.players, mi = tourOpts.meIdx;
+        let nearCnt = 0;
+        for (let pi = 0; pi < pl.length; pi++) {
+          if (pi === mi || !pl[pi].alive) continue;
+          if (manhattan(pl[pi].body[0].x, pl[pi].body[0].y, fx, fy) <= dMe + 3) nearCnt++;
+        }
+        if (nearCnt >= 2) mult *= (nearCnt >= 3 ? 0.58 : 0.78);
       }
       return mult;
     };
@@ -2701,11 +2760,12 @@
       const krDist = manhattan(hx, hy, players[keyRivalIdx].body[0].x, players[keyRivalIdx].body[0].y);
       if (krDist <= 9 && krDist <= threatDist + 2) { threat0Idx = keyRivalIdx; threatDist = krDist; }
     }
+    const secLimit = opps.length >= 4 ? 3 : 2;
     const secIndices = [];
-    for (let k = 0; k < opps.length && secIndices.length < 2; k++) {
+    for (let k = 0; k < opps.length && secIndices.length < secLimit; k++) {
       const oi = opps[k].idx;
       if (oi === threat0Idx) continue;
-      if (opps[k].dist <= 8 || (!isSurvival && oi === keyRivalIdx && opps[k].dist <= 12)) secIndices.push(oi);
+      if (opps[k].dist <= (secIndices.length >= 2 ? 6 : 8) || (!isSurvival && oi === keyRivalIdx && opps[k].dist <= 12)) secIndices.push(oi);
     }
 
     const threat0 = threat0Idx >= 0 ? players[threat0Idx] : null;
@@ -2785,7 +2845,8 @@
 
     const oppDangerAll = scratch.oppDangerAll;
     oppDangerAll.fill(0, 0, nCells);
-    const oppConverge = (isSurvival && isFFA && me.invuln <= dt * 2) ? scratch.oppConverge : null;
+    // Enable multi-snake head-convergence tracking in ALL FFA modes (both Timed and Survival!)
+    const oppConverge = (isFFA && me.invuln <= dt * 2) ? scratch.oppConverge : null;
     if (oppConverge) oppConverge.fill(0, 0, nCells);
     if (me.invuln <= dt * 2) {
       for (let i = 0; i < N; i++) {
@@ -2976,14 +3037,19 @@
         : 0;
       const closeHeadRiskPen = (isSurvival && threatDist <= 3 && oppDangerAll[ny * cols + nx] >= 2 && headOnEval0.val < 0) ? 1800 : 0;
 
+      // Full-roster secondary-opponent root safety in 3–12 snake FFA (never miss a 4th or 5th snake's head in crowded brawls!)
       let secDangerPen = 0;
-      if (isFFA && secIndices.length && me.invuln <= dt * 2) {
-        for (let s = 0; s < secIndices.length; s++) {
-          const sp = players[secIndices[s]];
+      if (isFFA && me.invuln <= dt * 2) {
+        for (let pi = 0; pi < players.length; pi++) {
+          if (pi === meIdx || pi === threat0Idx) continue;
+          const sp = players[pi];
           if (!sp || !sp.alive || sp.invuln > dt * 2) continue;
           const sd = manhattan(nx, ny, sp.body[0].x, sp.body[0].y);
-          if (sd === 1) secDangerPen += isSurvival ? (me.body.length <= 3 ? 22000 : 5200) : 2600;
-          else if (sd === 2 && sp.sprinting) secDangerPen += isSurvival ? 2400 : 1200;
+          if (sd === 1) secDangerPen += isSurvival ? (me.body.length <= 3 ? 22000 : 5400) : 3200;
+          else if (sd === 2 && sp.sprinting) secDangerPen += isSurvival ? 2400 : 1400;
+        }
+        if (maps.oppConverge && maps.oppConverge[ny * cols + nx] >= 2) {
+          secDangerPen += (maps.oppConverge[ny * cols + nx] - 1) * (isSurvival ? 2200 : 1400);
         }
       }
 
@@ -3290,7 +3356,8 @@
       contestedBoost: !isSurvival ? (isFFA ? 0.08 : 0.14) : (ctx.suddenDeath ? 0.28 : 0.06),
       canSprint: myLenNow >= (isSurvival ? 6 : 5) && !burnNearFloor,
       sprintBurnPts: isSurvival ? 320 : 250,
-      bm, shrinkDelta, shrinkTicks, ticksLeft: ctx.ticksLeft, isSurvival
+      bm, shrinkDelta, shrinkTicks, ticksLeft: ctx.ticksLeft, isSurvival,
+      players, meIdx
     };
     const rootVor = computeMultiVoronoi(cols, rows, players, meIdx, { x: hx, y: hy }, rootRel, blockedOpp, false);
     const rootTour = computeMultiFoodTour(cols, rows, foods, rootVor.distMe, rootVor.distOpp, lethalMe, isFFA, null, tourOpts);
