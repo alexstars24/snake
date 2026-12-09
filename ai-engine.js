@@ -3,10 +3,10 @@
 
   const MULTI_ENGINES = [
     { id: 'human',   name: 'Human',   desc: 'Manual keyboard or controller input' },
-    { id: 'easy',    name: 'Novice',  desc: 'Casual beginner (~200ms lag, greedy Manhattan steering, 6-cell dead-end check & mild shrink-edge dodge)' },
-    { id: 'medium',  name: 'Skilled', desc: 'Solid human level (~100ms lag, nearest-food BFS, 16-cell pocket safety & shrink/starvation awareness)' },
-    { id: 'hard',    name: 'Master',  desc: 'Strong tactical AI (0ms reflex, exact Voronoi + 2-food cluster choice, tail-safe flood-fill, corridor & head-on dodge)' },
-    { id: 'optimal', name: 'Optimal', desc: 'Mode-aware Apex engine (time-aware release grids, static tail-safe/split guard, 3-food Bellman tours, 5-ply Alpha-Beta Minimax, opponent squeezing & exact shrink/shield solver)' }
+    { id: 'easy',    name: 'Novice',  desc: 'Casual beginner (~200ms lag, smooth L-path obstacle BFS with natural turn overshoot & 8-cell dead-end check)' },
+    { id: 'medium',  name: 'Skilled', desc: 'Solid human player (~100ms lag, skips opponent-claimed food, smooth L-path BFS, 16-cell safety & shrink/starvation dodge)' },
+    { id: 'hard',    name: 'Master',  desc: 'Sharp competitive player (0ms reflex, exact Voronoi + 2-food clusters, active opponent cut-off blocking & tail-safe flood-fill)' },
+    { id: 'optimal', name: 'Optimal', desc: 'Win-probability Apex engine (exact release grids, tail-safe/split guard, 3-food Bellman tours, starvation denial, 5-ply Alpha-Beta, opponent squeezing & winning sacrifice trades)' }
   ];
 
   const ORTHO = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -245,7 +245,7 @@
     return { count, reachedTarget, cells };
   }
 
-  function bfsPath(cols, rows, startX, startY, targets, lethal, releaseTime) {
+  function bfsPath(cols, rows, startX, startY, targets, lethal, releaseTime, prefDir) {
     const n = cols * rows;
     if (!targets || !targets.length) return null;
     scratch.ensure(n);
@@ -256,6 +256,9 @@
     const queue = scratch.queue;
     const dist = scratch.dist;
     const parent = scratch.parent;
+    const dirs = prefDir
+      ? [prefDir, [prefDir[1], -prefDir[0]], [-prefDir[1], prefDir[0]], [-prefDir[0], -prefDir[1]]]
+      : ORTHO;
 
     for (let i = 0; i < targets.length; i++) {
       const t = targets[i];
@@ -275,7 +278,7 @@
       const d = dist[idx] + 1;
       const x = idx % cols, y = (idx - x) / cols;
       for (let k = 0; k < 4; k++) {
-        const nx = x + ORTHO[k][0], ny = y + ORTHO[k][1];
+        const nx = x + dirs[k][0], ny = y + dirs[k][1];
         if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
         const ni = ny * cols + nx;
         if (seen[ni] === mark) continue;
@@ -907,9 +910,10 @@
     if (rx >= 0 && rx < cols && ry >= 0 && ry < rows) grid[ry * cols + rx] = 1;
   }
 
-  // Novice tier (slightly below average human):
-  // Distinct algorithm: Reactive Greedy Manhattan Sightline (NO global BFS pathfinding) + ~200ms (2-tick) cut-off lag
-  // + tiny 6-cell dead-end check + loose target lock + casual straight-line drift.
+  // Novice tier (casual human beginner):
+  // Sees around walls/obstacles via smooth L-shaped BFS (never awkwardly stuck behind obstacles like raw Manhattan!),
+  // but plays like an actual beginner: ~200ms (2-tick) lag to opponent moves, tunnel-vision on a chosen apple
+  // (ignores whether an opponent will reach it first), natural turn overshoot (~36% late-turn drift), and tiny 8-cell dead-end check.
   function chooseMultiEasy(state, meIdx) {
     const { cols, rows, players, foods, obstacles, bounds, shrinkSoon, shrinkDelta } = state;
     const me = players[meIdx];
@@ -918,12 +922,12 @@
     const perceived = buildDelayedLethal(cols, rows, players, meIdx, 2, mem, obstacles, bounds);
     blockReverseCell(perceived, cols, rows, me);
     const hx = me.body[0].x, hy = me.body[0].y;
-    const minSpace = Math.min(me.body.length, 6);
+    const minSpace = Math.min(me.body.length, 8);
 
-    // Loose target lock (75% nearest food, 25% random visible food)
+    // Casual beginner target lock: picks an obvious apple (72% nearest, 28% another visible one) and stays focused on it
     if (!mem.target || !foods.some(f => f.x === mem.target.x && f.y === mem.target.y)) {
       if (foods.length) {
-        if (foods.length > 1 && Math.random() < 0.25) {
+        if (foods.length > 1 && Math.random() < 0.28) {
           mem.target = foods[Math.floor(Math.random() * foods.length)];
         } else {
           let bestF = foods[0], bestD = manhattan(hx, hy, bestF.x, bestF.y);
@@ -936,34 +940,53 @@
       } else mem.target = null;
     }
 
+    // Smooth human L-path BFS around obstacles (minimizes turns by expanding straight first)
+    const targets = mem.target ? [mem.target] : foods;
+    const path = bfsPath(cols, rows, hx, hy, targets, perceived, null, me.dir)
+      || bfsPath(cols, rows, hx, hy, foods, perceived, null, me.dir);
+    if (path && path.length) {
+      const first = path[0];
+      const warnFirst = !!(shrinkSoon && isWarningEdge(first.x, first.y, bm, shrinkDelta));
+      if (!warnFirst) {
+        const ff = floodFill(cols, rows, first.x, first.y, perceived, minSpace + 4, -1, false, false);
+        if (ff.count >= minSpace) {
+          const moveDir = [first.x - hx, first.y - hy];
+          const isStraight = moveDir[0] === me.dir[0] && moveDir[1] === me.dir[1];
+          // Natural beginner turn overshoot: sometimes reacts a split-second late and rides straight 1 extra cell if safe
+          if (!isStraight && path.length >= 2 && Math.random() < 0.36) {
+            const sx = hx + me.dir[0], sy = hy + me.dir[1];
+            if (!outOfBounds(sx, sy, cols, rows, bounds) && !perceived[sy * cols + sx] && !(shrinkSoon && isWarningEdge(sx, sy, bm, shrinkDelta))) {
+              const sff = floodFill(cols, rows, sx, sy, perceived, minSpace + 2, -1, false, false);
+              if (sff.count >= minSpace) {
+                return { dir: me.dir, intent: 'Casual chase', debug: { head: me.body[0], path, safeCount: sff.count } };
+              }
+            }
+          }
+          return { dir: moveDir, intent: 'Casual chase', debug: { head: me.body[0], path, safeCount: ff.count } };
+        }
+      }
+    }
+
     const cands = relDirs(me.dir);
     const opts = [];
     for (let i = 0; i < 3; i++) {
       const nx = hx + cands[i][0], ny = hy + cands[i][1];
       if (outOfBounds(nx, ny, cols, rows, bounds) || perceived[ny * cols + nx]) continue;
-      const ff = floodFill(cols, rows, nx, ny, perceived, minSpace + 4, -1, false, false);
+      const ff = floodFill(cols, rows, nx, ny, perceived, minSpace + 6, -1, false, false);
       const warn = !!(shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta));
       const dist = mem.target ? manhattan(nx, ny, mem.target.x, mem.target.y) : (Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy));
       const isStraight = cands[i][0] === me.dir[0] && cands[i][1] === me.dir[1];
       opts.push({ dir: cands[i], nx, ny, dist, count: ff.count, safe: ff.count >= minSpace, warn, isStraight });
     }
     if (!opts.length) return { dir: me.dir, intent: 'Trapped', debug: { head: me.body[0] } };
-
     opts.sort((a, b) =>
       (a.warn !== b.warn ? (a.warn ? 1 : -1) :
       (a.safe !== b.safe ? (a.safe ? -1 : 1) :
-      (!a.safe ? b.count - a.count : a.dist - b.dist))));
-
-    let pick = opts[0];
-    // Casual human inertia: 26% chance to keep going straight 1 extra step if straight is also safe & non-warning
-    if (!pick.isStraight && pick.safe && Math.random() < 0.26) {
-      const straight = opts.find(o => o.isStraight && o.safe && !o.warn);
-      if (straight) pick = straight;
-    }
+      (!a.safe ? b.count - a.count : (a.dist !== b.dist ? a.dist - b.dist : (b.isStraight ? 1 : 0) - (a.isStraight ? 1 : 0))))));
     return {
-      dir: pick.dir,
-      intent: pick.safe ? 'Greedy chase' : 'Space fallback',
-      debug: { head: me.body[0], path: [{ x: pick.nx, y: pick.ny }], safeCount: pick.count }
+      dir: opts[0].dir,
+      intent: opts[0].safe ? 'Casual chase' : 'Space fallback',
+      debug: { head: me.body[0], path: [{ x: opts[0].nx, y: opts[0].ny }], safeCount: opts[0].count }
     };
   }
 
@@ -1141,37 +1164,55 @@
     return { safeLen: targetLen, foodScale: safelyAhead ? 0.50 : 0.95, eatBonus: 0, avoidFood: false, urgent: false };
   }
 
+  // Skilled tier (solid regular human):
+  // Notices when an opponent is clearly closer to a food (skips lost races instead of fruitlessly chasing!),
+  // runs smooth L-path obstacle BFS with ~100ms (1-tick) lag, 16-cell pocket safety, and natural turn cadence.
   function chooseMultiMedium(state, meIdx) {
     const { cols, rows, players, foods, obstacles, bounds, shrinkSoon, shrinkDelta, decaySoon, mode } = state;
     const me = players[meIdx];
     const mem = getAIMem(me);
     const isSurvival = mode === 'survival';
     const bm = getLiveBoundsMetrics(cols, rows, bounds);
-    // Skilled (solid human): ~100ms (1-tick) cut-off lag, locked-target obstacle-aware BFS (switches only if a much closer food spawns),
-    // 14-cell pocket safety, natural 24% straight cadence, and basic Survival shrink/starvation response.
     const perceived = buildDelayedLethal(cols, rows, players, meIdx, 1, mem, obstacles, bounds);
     blockReverseCell(perceived, cols, rows, me);
     const hx = me.body[0].x, hy = me.body[0].y;
-    const minSpace = Math.min(me.body.length + 2, isSurvival ? 18 : 14);
+    const minSpace = Math.min(me.body.length + 2, isSurvival ? 18 : 15);
     const urgentStarve = isSurvival && ((decaySoon && me.body.length <= 2) || me.body.length <= 3);
     const onWarnNow = !!(shrinkSoon && isWarningEdge(hx, hy, bm, shrinkDelta));
     const bloatedSurvival = isSurvival && me.body.length >= 22 && bm.area <= 180;
 
-    // Human-like target commitment: stick to current food unless gone or another food is clearly closer
-    let nearest = null, nearestD = 9999;
+    // Human-like food selection: skip apples that an opponent is visibly closer to (dOpp + 2 < dMe),
+    // and pick the nearest winnable apple (falling back to nearest overall only if all apples are farther).
+    const oppDistTo = (fx, fy) => {
+      let best = 9999;
+      for (let i = 0; i < players.length; i++) {
+        if (i === meIdx || !players[i].alive) continue;
+        const d = manhattan(players[i].body[0].x, players[i].body[0].y, fx, fy);
+        if (d < best) best = d;
+      }
+      return best;
+    };
+    let bestWin = null, bestWinD = 9999, nearest = null, nearestD = 9999;
     for (let f = 0; f < foods.length; f++) {
-      const d = manhattan(hx, hy, foods[f].x, foods[f].y);
-      if (d < nearestD) { nearestD = d; nearest = foods[f]; }
+      const fx = foods[f].x, fy = foods[f].y;
+      const dMe = manhattan(hx, hy, fx, fy);
+      if (dMe < nearestD) { nearestD = dMe; nearest = foods[f]; }
+      const dOpp = oppDistTo(fx, fy);
+      // Human eyeball estimate: skip an apple if an opponent is visibly much closer (dOpp + 4 <= dMe)
+      if (dMe < dOpp + 4 && dMe < bestWinD) { bestWinD = dMe; bestWin = foods[f]; }
     }
-    const switchDelta = isSurvival ? 2 : 5;
+    const preferred = bestWin || nearest;
     const targetAlive = mem.target && foods.some(f => f.x === mem.target.x && f.y === mem.target.y);
-    if (!targetAlive || (nearest && nearestD + switchDelta < manhattan(hx, hy, mem.target.x, mem.target.y))) {
-      mem.target = nearest;
+    const targetLost = targetAlive && bestWin && (oppDistTo(mem.target.x, mem.target.y) + 4 <= manhattan(hx, hy, mem.target.x, mem.target.y));
+    const switchDelta = isSurvival ? 3 : 6;
+    if (!targetAlive || targetLost || (preferred && manhattan(hx, hy, preferred.x, preferred.y) + switchDelta < manhattan(hx, hy, mem.target.x, mem.target.y))) {
+      mem.target = preferred;
     }
 
     if (!bloatedSurvival && foods.length) {
       const targets = mem.target ? [mem.target] : foods;
-      const path = bfsPath(cols, rows, hx, hy, targets, perceived, null) || bfsPath(cols, rows, hx, hy, foods, perceived, null);
+      const path = bfsPath(cols, rows, hx, hy, targets, perceived, null, me.dir)
+        || bfsPath(cols, rows, hx, hy, foods, perceived, null, me.dir);
       if (path && path.length) {
         const first = path[0];
         if (!(shrinkSoon && isWarningEdge(first.x, first.y, bm, shrinkDelta))) {
@@ -1180,17 +1221,17 @@
             const moveDir = [first.x - hx, first.y - hy];
             const isStraight = moveDir[0] === me.dir[0] && moveDir[1] === me.dir[1];
             // Natural human turn cadence (skip random delay when urgently starving or escaping a closing border)
-            const cadence = isSurvival ? 0.18 : 0.28;
+            const cadence = isSurvival ? 0.18 : 0.27;
             if (!urgentStarve && !onWarnNow && !isStraight && path.length > 2 && Math.random() < cadence) {
               const sx = hx + me.dir[0], sy = hy + me.dir[1];
-              if (sx >= 0 && sx < cols && sy >= 0 && sy < rows && !perceived[sy * cols + sx] && !(shrinkSoon && isWarningEdge(sx, sy, bm, shrinkDelta))) {
+              if (!outOfBounds(sx, sy, cols, rows, bounds) && !perceived[sy * cols + sx] && !(shrinkSoon && isWarningEdge(sx, sy, bm, shrinkDelta))) {
                 const sff = floodFill(cols, rows, sx, sy, perceived, minSpace + 4, -1, false, false);
                 if (sff.count >= minSpace) {
-                  return { dir: me.dir, intent: 'BFS chase', debug: { head: me.body[0], path, safeCount: sff.count } };
+                  return { dir: me.dir, intent: 'Smart chase', debug: { head: me.body[0], path, safeCount: sff.count } };
                 }
               }
             }
-            return { dir: moveDir, intent: urgentStarve ? 'Hunger chase' : 'BFS chase', debug: { head: me.body[0], path, safeCount: ff.count } };
+            return { dir: moveDir, intent: urgentStarve ? 'Hunger chase' : 'Smart chase', debug: { head: me.body[0], path, safeCount: ff.count } };
           }
         }
       }
@@ -1200,13 +1241,14 @@
     let best = null;
     for (let i = 0; i < 3; i++) {
       const nx = hx + cands[i][0], ny = hy + cands[i][1];
-      if (nx < 0 || nx >= cols || ny < 0 || ny >= rows || perceived[ny * cols + nx]) continue;
+      if (outOfBounds(nx, ny, cols, rows, bounds) || perceived[ny * cols + nx]) continue;
       const ff = floodFill(cols, rows, nx, ny, perceived, Math.max(me.body.length + 10, 40), -1, false, false);
-      const dFood = nearest ? manhattan(nx, ny, nearest.x, nearest.y) : 0;
+      const dFood = preferred ? manhattan(nx, ny, preferred.x, preferred.y) : 0;
       const dCenter = Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy);
       const ate = bloatedSurvival && foods.some(f => f.x === nx && f.y === ny);
       const warnPen = (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta)) ? 520 : 0;
-      const sc = ff.count * 20
+      const straightTie = (cands[i][0] === me.dir[0] && cands[i][1] === me.dir[1]) ? 3 : 0;
+      const sc = ff.count * 20 + straightTie
         - (bloatedSurvival ? (ate ? 300 : 0) + dCenter * 5 : dFood * (urgentStarve ? 14 : 4))
         - (onWarnNow ? dCenter * 18 : 0)
         - warnPen;
@@ -1500,9 +1542,10 @@
     return null;
   }
 
-  // Master tier (strong tactical human):
-  // Distinct algorithm: 0ms reflex + Exact Voronoi Contested-Food Race + 2-Food Cluster Lookahead + Static Tail-Safe Flood-Fill + Corridor & Head-On Dodge.
-  // Deliberately leaves time-aware release grids, chamber-split guards, 3-food Bellman tours, Alpha-Beta Minimax, opponent squeezing, and shield sprints to Optimal.
+  // Master tier (sharp competitive human):
+  // Distinct algorithm: 0ms reflex + Exact Voronoi Contested-Food Race + 2-Food Cluster Lookahead +
+  // Active Opponent Cut-Off / Body-Obstacle Blocking + Smooth L-Path BFS + Static Tail-Safe Flood-Fill.
+  // Deliberately leaves time-aware release grids, chamber-split guards, 3-food Bellman tours, Alpha-Beta Minimax, and winning sacrifice math to Optimal.
   function chooseMultiHard(state, meIdx) {
     const { cols, rows, players, foods, obstacles, bounds, shrinkSoon, shrinkDelta, decaySoon, suddenDeath, mode } = state;
     const me = players[meIdx];
@@ -1521,14 +1564,63 @@
     const tailIdx = myTail.y * cols + myTail.x;
 
     // Master only eases off food when oversized in a tight non-Final box (never hands Final 10x10 food or starving-opp food away)
-    let oppStarving = false;
-    if (isSurvival && (decaySoon || suddenDeath)) {
-      for (let i = 0; i < players.length; i++) {
-        if (i !== meIdx && players[i].alive && players[i].body.length <= 3) { oppStarving = true; break; }
+    let oppStarving = false, nearOpp = null, nearOppD = 999;
+    for (let i = 0; i < players.length; i++) {
+      if (i === meIdx || !players[i].alive) continue;
+      if (isSurvival && (decaySoon || suddenDeath) && players[i].body.length <= 3) oppStarving = true;
+      if (players[i].invuln <= 200) {
+        const d = manhattan(hx, hy, players[i].body[0].x, players[i].body[0].y);
+        if (d < nearOppD) { nearOppD = d; nearOpp = players[i]; }
       }
     }
     const skipFood = isSurvival && !suddenDeath && !oppStarving && bm.area <= 180 && me.body.length >= 24;
     const urgentStarve = isSurvival && (me.body.length <= 3 || (decaySoon && me.body.length <= 4));
+    const minSpace = Math.min(me.body.length + 2, 24);
+
+    // Opportunistic human-style body-obstacle / cut-off check when close to an opponent:
+    // Cuts across opponent's 2-cell forward lane without abandoning an immediate food in Timed!
+    let nearestFoodD = 999;
+    for (let f = 0; f < foods.length; f++) {
+      const d = manhattan(hx, hy, foods[f].x, foods[f].y);
+      if (d < nearestFoodD) nearestFoodD = d;
+    }
+    const allowCutOff = nearOpp && nearOppD >= 2 && nearOppD <= (isSurvival ? 6 : 4)
+      && !urgentStarve && me.body.length >= 6 && (isSurvival || nearestFoodD > 5);
+    if (allowCutOff) {
+      const oh = nearOpp.body[0], od = nearOpp.dir;
+      const lane2x = oh.x + od[0] * 2, lane2y = oh.y + od[1] * 2;
+      const lane3x = oh.x + od[0] * 3, lane3y = oh.y + od[1] * 3;
+      const candsC = relDirs(me.dir);
+      let cutPick = null;
+      for (let i = 0; i < 3; i++) {
+        const nx = hx + candsC[i][0], ny = hy + candsC[i][1];
+        if (outOfBounds(nx, ny, cols, rows, bounds) || lethalMe[ny * cols + nx]) continue;
+        const ni = ny * cols + nx;
+        if (oppNext.has(ni) || (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta))) continue;
+        const hitsLane = (nx === lane2x && ny === lane2y) || (isSurvival && nx === lane3x && ny === lane3y);
+        if (!hitsLane) continue;
+        // Verify our own safety & tail escape before cutting across!
+        let onward = 0;
+        for (let k = 0; k < 4; k++) {
+          const ex = nx + ORTHO[k][0], ey = ny + ORTHO[k][1];
+          if ((ex === hx && ey === hy) || outOfBounds(ex, ey, cols, rows, bounds)) continue;
+          if (!lethalMe[ey * cols + ex]) onward++;
+        }
+        if (onward < 2) continue;
+        const ff = floodFill(cols, rows, nx, ny, lethalMe, minSpace + 12, tailIdx, false, false);
+        if (ff.reachedTarget || ff.count >= minSpace + 8) {
+          const score = (nx === lane2x && ny === lane2y ? 40 : 20) + ff.count;
+          if (!cutPick || score > cutPick.score) cutPick = { dir: candsC[i], nx, ny, count: ff.count, score };
+        }
+      }
+      if (cutPick) {
+        return {
+          dir: cutPick.dir,
+          intent: 'Cut-off block',
+          debug: { head: me.body[0], path: [{ x: cutPick.nx, y: cutPick.ny }], safeCount: cutPick.count }
+        };
+      }
+    }
 
     let targetFood = null;
     if (!skipFood && foods.length) {
@@ -1542,7 +1634,7 @@
         const dOpp = vor.distOpp[fi];
         const margin = dOpp - dMe;
         const pWin = Math.max(0.18, winProbForMargin(margin, isFFA));
-        const stealBoost = (margin >= 0 && dOpp <= dMe + 4) ? (oppStarving ? 1.30 : 1.15) : 1.0;
+        const stealBoost = (margin >= 1 && dOpp <= dMe + 4) ? (oppStarving ? 1.30 : 1.15) : 1.0;
         let sc = pWin * gPow(dMe) * (foods[f].drop ? 1.08 : 1.0) * stealBoost;
         if (foods.length > 1 && pWin >= 0.45) {
           let bestNext = 0;
@@ -1561,10 +1653,9 @@
       ranked.sort((a, b) => b.sc - a.sc);
       if (ranked.length) targetFood = ranked[0].food;
 
-      const minSpace = Math.min(me.body.length + 2, 24);
       const tryCount = Math.min(ranked.length, 2);
       for (let r = 0; r < tryCount; r++) {
-        const path = bfsPath(cols, rows, hx, hy, [ranked[r].food], lethalMe, null);
+        const path = bfsPath(cols, rows, hx, hy, [ranked[r].food], lethalMe, null, me.dir);
         if (!path || !path.length) continue;
         const first = path[0];
         const fi = first.y * cols + first.x;
@@ -1589,7 +1680,6 @@
     }
 
     const cands = relDirs(me.dir);
-    const minSpace = Math.min(me.body.length + 2, 24);
     let best = null;
     for (let i = 0; i < 3; i++) {
       const nx = hx + cands[i][0], ny = hy + cands[i][1];
@@ -1606,7 +1696,8 @@
       const ate = foods.some(f => f.x === nx && f.y === ny);
       const safeBonus = (ff.count >= minSpace || ff.reachedTarget) ? 1400 : 0;
       const warnPen = (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta)) ? 2600 : 0;
-      const score = safeBonus + ff.count * 24 + (ff.reachedTarget ? 900 : 0) + (onward === 0 ? -1800 : 0)
+      const straightTie = (cands[i][0] === me.dir[0] && cands[i][1] === me.dir[1]) ? 4 : 0;
+      const score = safeBonus + ff.count * 24 + (ff.reachedTarget ? 900 : 0) + (onward === 0 ? -1800 : 0) + straightTie
         - (oppNext.has(ny * cols + nx) ? (urgentStarve ? 450 : 1200) : 0)
         - warnPen
         + (urgentStarve && ate ? 900 : 0)
@@ -2732,6 +2823,8 @@
           score -= (Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy)) * (allLost || shrinkSoon ? 3.0 : 0.9);
         }
 
+        // Tiny straight-continuation tie-breaker so Optimal glides smoothly instead of zig-zagging on equal-value lines
+        if (md[0] === me.dir[0] && md[1] === me.dir[1]) score += 1.5;
         if (!bestMove || score > bestMove.score) {
           bestMove = { dir: md, score, nx, ny, area: myFF.count, target: modeCtx.avoidFood ? null : tour.bestTarget, squeezing, lootStage };
         }

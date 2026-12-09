@@ -228,10 +228,10 @@ try {
   <section class="rules-sec">
     <h2>AI Skill Tiers</h2>
     <div class="rules-tiers" aria-label="AI skill tiers">
-      <div><b>Novice</b>Casual beginner: ~200 ms reaction lag, greedy Manhattan sightline, 6-cell dead-end check &amp; mild shrink-edge dodge.</div>
-      <div><b>Skilled</b>Solid human level: ~100 ms lag, nearest-food BFS, 16-cell pocket safety &amp; shrink/starvation awareness.</div>
-      <div><b>Master</b>Strong tactical AI: 0 ms reflex, exact Voronoi + 2-food cluster choice, tail-safe flood-fill, corridor &amp; head-on dodge.</div>
-      <div><b>Optimal</b>Mode-aware Apex engine: time-aware release grids, static tail-safe/split guard, 3-food Bellman tours, 5-ply Alpha-Beta Minimax, opponent squeezing &amp; exact shrink/shield solver.</div>
+      <div><b>Novice</b>Casual beginner: ~200 ms lag, smooth L-path obstacle BFS with natural turn overshoot &amp; 8-cell dead-end check.</div>
+      <div><b>Skilled</b>Solid human player: ~100 ms lag, skips opponent-claimed food, smooth L-path BFS &amp; 16-cell safety.</div>
+      <div><b>Master</b>Sharp competitive player: 0 ms reflex, exact Voronoi + 2-food clusters, active opponent cut-off blocking &amp; tail-safe flood-fill.</div>
+      <div><b>Optimal</b>Win-probability Apex engine: exact release grids, 3-food Bellman tours, starvation denial, 5-ply Alpha-Beta, opponent squeezing &amp; winning sacrifice trades.</div>
     </div>
   </section>
   <section class="rules-sec">

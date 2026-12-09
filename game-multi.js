@@ -47,10 +47,10 @@
   const AI_TIERS = ['easy', 'medium', 'hard', 'optimal'];
   const TIER_LABEL = { easy:'Novice', medium:'Skilled', hard:'Master', optimal:'Optimal' };
   const TIER_TIP = {
-    easy:    'Novice · Casual beginner (~200 ms lag, greedy Manhattan sightline, 6-cell dead-end check & mild shrink-edge dodge).',
-    medium:  'Skilled · Solid human level (~100 ms lag, nearest-food BFS, 16-cell pocket safety & shrink/starvation awareness).',
-    hard:    'Master · Strong tactical AI (0 ms reflex, exact Voronoi + 2-food cluster choice, tail-safe flood-fill, corridor & head-on dodge).',
-    optimal: 'Optimal · Mode-aware Apex engine (time-aware release grids, static tail-safe/split guard, 3-food Bellman tours, 5-ply Alpha-Beta Minimax, opponent squeezing & exact shrink/shield solver).'
+    easy:    'Novice · Casual human beginner (~200 ms lag, smooth L-path obstacle BFS with natural turn overshoot & 8-cell dead-end check).',
+    medium:  'Skilled · Solid human player (~100 ms lag, skips opponent-claimed food, smooth L-path BFS, 16-cell safety & shrink/starvation dodge).',
+    hard:    'Master · Sharp competitive player (0 ms reflex, exact Voronoi + 2-food clusters, active opponent cut-off blocking & tail-safe flood-fill).',
+    optimal: 'Optimal · Win-probability Apex engine (exact release grids, tail-safe/split guard, 3-food Bellman tours, starvation denial, 5-ply Alpha-Beta, opponent squeezing & winning sacrifice trades).'
   };
   const CONFIG_STORAGE = 'snake-multi-config-v1';
   const START_SPEED = 10, MAX_SPEED = 14;
