@@ -57,14 +57,21 @@
   const MIN_MINUTES = 1, MAX_MINUTES = 60, DEFAULT_MINUTES = 3;
   const DECAY_PRESETS = {
     off: null,
-    slow:   { grace: 15000, interval: 8000, amount: 1 },
-    steady: { grace: 15000, interval: 5000, amount: 1 },
-    fast:   { grace: 15000, interval: 3000, amount: 1 }
+    slow:   { grace: 15000, start: 14000, end: 6500, floor: 4200, amount: 1 },
+    steady: { grace: 15000, start: 10000, end: 4500, floor: 3500, amount: 1 },
+    fast:   { grace: 15000, start: 7000,  end: 3000, floor: 3000, amount: 1 }
   };
+  const DECAY_RAMP_MS = 180000;
   const DECAY_MIGRATE = { easy: 'slow', normal: 'steady', hard: 'fast' };
   const SHRINK_START_MS = 30000, SHRINK_INTERVAL_MS = 15000, SHRINK_WARN_MS = 3000, MIN_ARENA = 10;
   const COUNTDOWN_MS = 3000, RESPAWN_MS = 3000, INVULN_MS = 2000;
-  const START_LENGTH = 2, GROWTH = 2, FOOD_DELAY = [2000,5000], FOOD_SD_DELAY = [2600,4000];
+  const START_LENGTH = 2, GROWTH = 2, FOOD_DELAY = [2000,5000], FOOD_SD_DELAY = [4000,5500];
+  const SPRINT_MIN_LEN = 4, SPRINT_BURN_STEPS = 8;
+  const SPRINT_P1_CODES = new Set(['ShiftLeft']);
+  const SPRINT_P2_CODES = new Set(['AltRight', 'Slash', 'Numpad0']);
+  const SPRINT_SOLO_CODES = new Set(['ShiftLeft', 'ShiftRight', 'AltRight']);
+  const heldSprintCodes = new Set();
+  let touchSprint = false;
   const crashPenalty = len => Math.min(len - START_LENGTH, Math.max(2, Math.floor(len / 10) * 2));
   const OBSTACLE_CLEARANCE = 10, OBSTACLE_MIN_LIFE = 20000, OBSTACLE_MEAN_LIFE = 60000;
   const obstacleShapes = [
@@ -171,13 +178,20 @@
     const base = DECAY_PRESETS[decayTier];
     const inSD = suddenDeathStart >= 0;
     const sdSec = inSD ? Math.max(0, (matchTime - suddenDeathStart) / 1000) : 0;
-    const mult = inSD ? (1 + 0.4 * Math.floor(sdSec / 15)) : 1;
     if (base) {
-      const floorMs = base.amount >= 2 ? 2200 : 1400;
-      return { grace: base.grace, interval: Math.max(floorMs, Math.round(base.interval / mult)), amount: base.amount };
+      const elapsedActive = Math.max(0, matchTime - base.grace);
+      const frac = Math.min(1, elapsedActive / DECAY_RAMP_MS);
+      let interval = base.start + (base.end - base.start) * frac;
+      if (inSD && base.floor < interval) {
+        const sdFrac = Math.min(1, sdSec / 60);
+        interval = Math.max(base.floor, interval + (base.floor - interval) * sdFrac);
+      }
+      return { grace: base.grace, interval: Math.max(base.floor, Math.round(interval)), amount: base.amount };
     }
     if (inSD) {
-      return { grace: 0, interval: Math.max(1400, Math.round(4000 / mult)), amount: 1 };
+      const sdFrac = Math.min(1, sdSec / 90);
+      const interval = Math.round(6000 + (3500 - 6000) * sdFrac);
+      return { grace: 0, interval: Math.max(3500, interval), amount: 1 };
     }
     return null;
   }
@@ -226,7 +240,26 @@
     if (activePlay()) setState('paused');
     else if (state === 'paused') setState(pausedPhase);
   }
+  function clearSprintInputs() { heldSprintCodes.clear(); touchSprint = false; }
+  function humanWantsSprint(slotIdx) {
+    const role = roster[slotIdx];
+    if (!isHumanRole(role)) return false;
+    if (padSprintSeats.has(slotIdx)) return true;
+    if (humanCount === 1) {
+      if (touchSprint) return true;
+      for (const c of heldSprintCodes) if (SPRINT_SOLO_CODES.has(c)) return true;
+      return false;
+    }
+    if (role === 'human-wasd') {
+      if (touchSprint) return true;
+      for (const c of heldSprintCodes) if (SPRINT_P1_CODES.has(c)) return true;
+      return false;
+    }
+    for (const c of heldSprintCodes) if (SPRINT_P2_CODES.has(c)) return true;
+    return false;
+  }
   function autoPause() {
+    clearSprintInputs();
     if (!isActive()) return;
     resumeAfterSettings = false; resumeAfterHelp = false;
     if (activePlay()) setState('paused');
@@ -397,7 +430,8 @@
     return { id, role, dir, turns:[], body:[{x,y},tail], prevTail:{...tail}, moved:false, alive:true,
       invuln:0, respawnIn:0, plan:null, ghost:null, crashPop:null, lastLoss:0, lastReason:'',
       eliminated:false, rank:0, peakLen:START_LENGTH, deaths:0, elimTime:null, elimEvent:0,
-      nextLength:START_LENGTH, intent:'', latencyMs:0 };
+      nextLength:START_LENGTH, intent:'', latencyMs:0,
+      movePhase:0, sprinting:false, aiSprint:false, sprintBurn:0 };
   }
 
   function maxFoodsFor(n) { return n <= 2 ? 4 : Math.min(14, n + 2); }
@@ -466,7 +500,8 @@
     nextFoodIn = rollFoodDelay();
     timeLeft = matchDurationMs(); countdownLeft = COUNTDOWN_MS; accumulator = 0;
     resultText = ''; winnerColor = palette.white;
-    lastAIDebugs = []; lastBoardVoronoi = null; window.snakeLabState.telemetryMulti = null;
+    lastAIDebugs = new Array(N).fill(null); lastBoardVoronoi = null; window.snakeLabState.telemetryMulti = null;
+    clearSprintInputs();
     audio.resetMusic();
     setState('ready');
     lastSetupSig = '';
@@ -759,6 +794,7 @@
     p.body = plan.body.map(c => ({...c})); p.dir = plan.direction; p.turns = [];
     p.prevTail = {...p.body[p.body.length-1]}; p.moved = false;
     p.alive = true; p.invuln = INVULN_MS; p.plan = null;
+    p.movePhase = 0; p.sprinting = false; p.aiSprint = false; p.sprintBurn = 0;
     audio.revive();
   }
   function dropCorpseFood(body, count) {
@@ -792,6 +828,7 @@
     const head = p.body[0] || { x: Math.floor(cols / 2), y: Math.floor(rows / 2) };
     p.ghost = { body:p.body.map(c => ({...c})), prevTail:{...p.prevTail}, dir:p.dir, age:0 };
     p.alive = false; p.plan = null; p.turns = []; p.lastReason = reason; p.deaths++;
+    p.movePhase = 0; p.sprinting = false; p.aiSprint = false; p.sprintBurn = 0;
     if (isSurvival()) {
       const curLen = p.body.length;
       const halved = reason === 'starve' ? 0 : Math.floor(curLen / 2);
@@ -911,7 +948,7 @@
     if (alivePool.length <= 1) finish();
   }
 
-  function step(stepMs) {
+  function step(stepMs, stepping) {
     eventSeq++;
     const N = players.length;
     const bounds = liveBounds();
@@ -922,27 +959,31 @@
     const decayInterval = dp ? dp.interval : 0;
     const decayAmount = dp ? dp.amount : 0;
     const suddenDeath = isSuddenDeath();
-    const debugs = new Array(N).fill(null);
+    if (lastAIDebugs.length !== N) lastAIDebugs = new Array(N).fill(null);
     const aiState = {
       cols, rows, players, foods, obstacles, timeLeft, stepMs,
       bounds, shrinkSoon, shrinkDelta, shrinkLeft: canShrinkMore() ? shrinkLeft : 0,
       decaySoon, decayLeft: (dp && decayPhase === 'active') ? decayLeft : 0,
-      decayInterval, decayAmount, suddenDeath, mode: multiMode
+      decayInterval, decayAmount, suddenDeath, mode: multiMode,
+      sprintMinLen: SPRINT_MIN_LEN, sprintBurnSteps: SPRINT_BURN_STEPS
     };
     const aiOpts = { overlay: window.snakeLabState.overlay.enabled };
     const info = players.map((p, i) => {
-      if (!p.alive) return null;
+      if (!p.alive || !stepping[i]) return null;
       if (!isHumanRole(p.role) && window.SnakeAI) {
         const res = window.SnakeAI.chooseMulti(p.role, aiState, i, aiOpts);
         p.dir = res.dir;
         p.turns = [];
+        p.aiSprint = !!res.sprint && p.body.length >= SPRINT_MIN_LEN;
+        p.sprinting = p.aiSprint;
         p.intent = res.intent;
         p.latencyMs = res.latencyMs;
-        debugs[i] = res.debug;
+        lastAIDebugs[i] = res.debug;
       } else {
         if (p.turns.length) p.dir = p.turns.shift();
         p.intent = 'Human';
         p.latencyMs = 0;
+        lastAIDebugs[i] = null;
       }
       const head = { x:p.body[0].x+p.dir[0], y:p.body[0].y+p.dir[1] };
       let eating = -1;
@@ -951,13 +992,14 @@
       }
       return { p, head, eating };
     });
-    lastAIDebugs = debugs;
 
     const hitsBody = (idx, hx, hy) => {
+      const q = players[idx];
+      if (!q || !q.alive) return false;
       const inf = info[idx];
-      if (!inf) return false;
-      const body = players[idx].body;
-      const end = inf.eating >= 0 ? body.length : body.length - 1;
+      const body = q.body;
+      // Non-stepping snakes stay put this sub-tick so their entire body (including tail) is solid.
+      const end = (!inf || inf.eating >= 0) ? body.length : body.length - 1;
       for (let b = 0; b < end; b++) {
         if (body[b].x === hx && body[b].y === hy) return true;
       }
@@ -986,7 +1028,7 @@
         if (hitsBody(j, h.x, h.y)) { deaths[i] = 1; break; }
       }
     }
-    // Head-on collisions count as a normal mutual crash for all non-protected snakes involved.
+    // Head-on collisions count as a normal mutual crash for all non-protected stepping snakes involved.
     for (let i = 0; i < N; i++) {
       if (!info[i] || players[i].invuln > 0) continue;
       for (let j = i + 1; j < N; j++) {
@@ -1018,6 +1060,19 @@
         eaten.add(a.eating);
         audio.eat(i);
       } else p.prevTail = p.body.pop();
+      if (p.sprinting && p.body.length >= SPRINT_MIN_LEN) {
+        p.sprintBurn++;
+        if (p.sprintBurn >= SPRINT_BURN_STEPS) {
+          p.sprintBurn = 0;
+          if (p.body.length > SPRINT_MIN_LEN - 1) {
+            p.body.pop();
+            p.prevTail = { ...p.body[p.body.length - 1] };
+          }
+          if (p.body.length < SPRINT_MIN_LEN) { p.sprinting = false; p.aiSprint = false; }
+        }
+      } else if (!p.sprinting) {
+        p.sprintBurn = 0;
+      }
     }
     if (anyDeath) audio.end();
     if (eaten.size) foods = foods.filter((_, idx) => !eaten.has(idx));
@@ -1036,7 +1091,7 @@
         role: roleLabel(p.role),
         length: p.alive ? p.body.length : p.nextLength,
         alive: p.alive,
-        intent: p.eliminated ? 'Eliminated' : (p.alive ? (p.intent || '—') : 'Respawning'),
+        intent: p.eliminated ? 'Eliminated' : (p.alive ? ((p.intent || '—') + (p.sprinting ? ' · Sprint' : '')) : 'Respawning'),
         voronoiPct: lastBoardVoronoi ? Math.round((lastBoardVoronoi.counts[i] / liveArea) * 100) : 0,
         latencyMs: p.latencyMs || 0
       }));
@@ -1157,6 +1212,7 @@
   // Xbox-style controllers map cleanly to whichever slots are Human (up to 2).
   const pads = new Map();
   let padSeats = new Set();
+  let padSprintSeats = new Set();
   function humanSlots() {
     const out = [];
     for (let i = 0; i < roster.length; i++) if (isHumanRole(roster[i])) out.push(i);
@@ -1166,6 +1222,7 @@
     const list = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
     const hSlots = humanSlots();
     const seen = new Set();
+    const nextSprint = new Set();
     for (const pad of list) {
       if (!pad || !pad.connected) continue;
       seen.add(pad.index);
@@ -1192,11 +1249,13 @@
         if (pressed(0) || pressed(9)) startOrRestart();
         if (pressed(8)) reset();
         if (turn && rec.seat >= 0 && (state === 'running' || state === 'countdown')) queueDirection(rec.seat,turn);
+        if (rec.seat >= 0 && (down(7) || down(2))) nextSprint.add(rec.seat);
       }
       rec.buttons = pad.buttons.map(b => b.pressed); rec.dir = dir;
     }
     for (const index of Array.from(pads.keys())) if (!seen.has(index)) pads.delete(index);
     padSeats = new Set(Array.from(pads.values()).map(r => r.seat).filter(s => s >= 0));
+    padSprintSeats = nextSprint;
   }
 
   let rafId = 0, gridCache = null;
@@ -1217,21 +1276,22 @@
       const mult = allAI() ? aiSpeeds[multiSpeedIdx] : 1;
       const simDelta = delta * mult;
       accumulator += simDelta;
-      let stepBudget = mult > 1 ? Math.min(mult * 2, 24) : 4;
-      while (accumulator >= stepInterval() && state === 'running' && stepBudget-- > 0) {
-        const dt = stepInterval();
-        accumulator -= dt;
-        matchTime += dt;
-        if (!isSurvival()) timeLeft = Math.max(0, timeLeft - dt);
+      let stepBudget = mult > 1 ? Math.min(mult * 6, 72) : 12;
+      while (accumulator >= stepInterval() / 3 && state === 'running' && stepBudget-- > 0) {
+        const baseDt = stepInterval();
+        const subDt = baseDt / 3;
+        accumulator -= subDt;
+        matchTime += subDt;
+        if (!isSurvival()) timeLeft = Math.max(0, timeLeft - subDt);
         else if (suddenDeathStart < 0 && !canShrinkMore()) {
           suddenDeathStart = matchTime;
-          if (decayPhase === 'off') { decayPhase = 'active'; decayLeft = 4000; }
+          if (decayPhase === 'off') { decayPhase = 'active'; decayLeft = 6000; }
           if (foods.length > 1) foods.length = 1;
           if (!reducedMotion) shrinkFlashMs = Math.max(shrinkFlashMs, 520);
           audio.suddenDeath();
         }
         advanceObstacles();
-        nextFoodIn -= dt;
+        nextFoodIn -= subDt;
         if (nextFoodIn <= 0) {
           if (isSuddenDeath()) {
             nextFoodIn = randomBetween(FOOD_SD_DELAY[0], FOOD_SD_DELAY[1]);
@@ -1241,11 +1301,28 @@
             if (Math.random() < foodSpawnChance(foods.length, players.length)) spawnFood();
           }
         }
-        step(dt);
+        const stepping = new Uint8Array(players.length);
+        let anyStep = false;
+        for (let i = 0; i < players.length; i++) {
+          const p = players[i];
+          if (!p.alive) continue;
+          if (p.body.length >= SPRINT_MIN_LEN) {
+            p.sprinting = isHumanRole(p.role) ? humanWantsSprint(i) : !!p.aiSprint;
+          } else {
+            p.sprinting = false; p.aiSprint = false; p.sprintBurn = 0;
+          }
+          p.movePhase += p.sprinting ? 3 : 2;
+          if (p.movePhase >= 6) {
+            p.movePhase -= 6;
+            stepping[i] = 1;
+            anyStep = true;
+          }
+        }
+        if (anyStep) step(baseDt, stepping);
         if (state === 'running' && isSurvival()) {
           const dp = currentDecayCfg();
           if (dp && decayPhase !== 'off') {
-            decayLeft -= dt;
+            decayLeft -= subDt;
             if (decayPhase === 'grace' && decayLeft <= 0) {
               decayPhase = 'active';
               decayLeft += dp.interval;
@@ -1255,7 +1332,7 @@
             }
           }
           if (state === 'running' && canShrinkMore() && shrinkLeft > 0) {
-            shrinkLeft -= dt;
+            shrinkLeft -= subDt;
             if (shrinkLeft <= 0) {
               applyBorderShrink();
             } else if (shrinkLeft <= SHRINK_WARN_MS) {
@@ -1268,9 +1345,9 @@
           }
         }
         for (const p of players) {
-          p.invuln = Math.max(0, p.invuln - dt);
+          p.invuln = Math.max(0, p.invuln - subDt);
           if (!p.alive && !p.eliminated) {
-            p.respawnIn = Math.max(0, p.respawnIn - dt);
+            p.respawnIn = Math.max(0, p.respawnIn - subDt);
             if (p.respawnIn === 0) {
               if (isPlanOverlapping(p)) planRespawn(p);
               if (p.plan) reviveSnake(p);
@@ -1377,8 +1454,8 @@
         const isGrace = decayPhase === 'grace';
         const total = isGrace ? dp.grace : dp.interval;
         const sec = Math.max(0, Math.ceil(decayLeft / 1000));
-        const prefix = isGrace ? 'Grace ' : (inSD ? ('Final −' + dp.amount + ' · ') : ('Decay −' + dp.amount + ' · '));
-        const lbl = prefix + sec + 's';
+        const rateTxt = (dp.interval / 1000).toFixed(1).replace(/\.0$/, '') + 's';
+        const lbl = isGrace ? ('Grace ' + sec + 's') : ((inSD ? 'Final ' : 'Decay ') + sec + 's · /' + rateTxt);
         if (survivalLabelEl.textContent !== lbl) survivalLabelEl.textContent = lbl;
         const pct = total > 0 ? Math.max(0, Math.min(100, (decayLeft / total) * 100)) : 0;
         const wStr = pct.toFixed(1) + '%';
@@ -1456,6 +1533,9 @@
       } else if (p.invuln > 0 && frozenRun) {
         st = 'Shield ' + (p.invuln / 1000).toFixed(1) + 's';
         cls = 'm-status is-shield';
+      } else if (p.sprinting && frozenRun) {
+        st = isHumanRole(p.role) ? 'Sprint 1.5×' : ((p.intent || 'Sprint') + ' · 1.5×');
+        cls = 'm-status is-sprint';
       } else if (padSeats.has(i)) {
         st = 'Gamepad';
       } else if (frozenRun && !isHumanRole(p.role)) {
@@ -1524,7 +1604,7 @@
     }).observe(hud);
   }
 
-  function drawSnake(body, prevTail, dir, t, color, alpha, shieldFrac = 0) {
+  function drawSnake(body, prevTail, dir, t, color, alpha, shieldFrac = 0, sprinting = false) {
     const g = geometry, cell = g.cell, inset = Math.max(1,cell*.085), n = body.length;
     const u0 = 1-t, u1 = n-t, size = Math.max(1,cell-2*inset);
     const ptAt = idx => (idx < n ? body[idx] : prevTail);
@@ -1550,6 +1630,12 @@
       ctx.strokeStyle = palette.yellow;
       ctx.lineWidth = size + Math.max(3, cell * .28);
       traceBody();
+    } else if (sprinting) {
+      // Subtle warm terracotta sprint aura cleanly distinct from golden Shield
+      ctx.globalAlpha = alpha * .24;
+      ctx.strokeStyle = palette.orange;
+      ctx.lineWidth = size + Math.max(2.6, cell * .24);
+      traceBody();
     }
     // Smoothly rise from 0.54 ghost opacity back to 1.0 in final 18% of shield
     const bodyAlpha = shieldFrac > 0
@@ -1563,6 +1649,17 @@
     const eye = Math.max(1.5,cell*.075), along = cell*.20, across = cell*.19;
     for (const sign of [-1,1]) {
       ctx.fillRect(hpx+dir[0]*along+dir[1]*across*sign-eye/2, hpy+dir[1]*along+dir[0]*across*sign-eye/2, eye, eye);
+    }
+    if (sprinting) {
+      ctx.globalAlpha = alpha * .84;
+      ctx.strokeStyle = palette.orange;
+      ctx.lineWidth = Math.max(1.3, cell * .09);
+      const backX = hpx - dir[0] * cell * .52, backY = hpy - dir[1] * cell * .52;
+      const perpX = -dir[1] * cell * .28, perpY = dir[0] * cell * .28;
+      const tipX = backX + dir[0] * cell * .20, tipY = backY + dir[1] * cell * .20;
+      ctx.beginPath();
+      ctx.moveTo(backX + perpX, backY + perpY); ctx.lineTo(tipX, tipY); ctx.lineTo(backX - perpX, backY - perpY);
+      ctx.stroke();
     }
     if (shieldFrac > 0) {
       // Crisp radial countdown arc around head showing exact remaining shield time
@@ -1833,13 +1930,15 @@
       }
     }
     const frozenRun = state === 'running' || (state === 'paused' && pausedPhase === 'running');
-    const t = frozenRun ? Math.min(1,accumulator/stepInterval()) : 1;
+    const subFrac = frozenRun ? Math.min(1, accumulator / (stepInterval() / 3)) : 1;
     players.forEach((p,i) => {
       const col = COLORS[i % COLORS.length];
-      if (p.ghost) drawSnake(p.ghost.body,p.ghost.prevTail,p.ghost.dir,1,col,dim*.6*(1-p.ghost.age/600),0);
+      if (p.ghost) drawSnake(p.ghost.body,p.ghost.prevTail,p.ghost.dir,1,col,dim*.6*(1-p.ghost.age/600),0,false);
       if (p.alive) {
         const sFrac = (p.invuln > 0 && frozenRun) ? Math.max(0, Math.min(1, p.invuln / INVULN_MS)) : 0;
-        drawSnake(p.body,p.prevTail,p.dir,p.moved ? t : 1,col,dim,sFrac);
+        const rate = p.sprinting ? 3 : 2;
+        const tSnake = p.moved ? (frozenRun ? Math.min(1, (p.movePhase + subFrac * rate) / 6) : 1) : 1;
+        drawSnake(p.body,p.prevTail,p.dir,tSnake,col,dim,sFrac,!!(p.sprinting && frozenRun));
       } else if (p.plan && !p.eliminated) drawPreview(p,col);
     });
     players.forEach((p,i) => {
@@ -1921,6 +2020,7 @@
   };
   function openSettings() {
     if (settings.open) return;
+    clearSprintInputs();
     resumeAfterSettings = activePlay() || (help.open && resumeAfterHelp);
     if (help.open) { resumeAfterHelp = false; help.close(); }
     if (activePlay()) setState('paused');
@@ -1928,6 +2028,7 @@
   }
   function openHelp() {
     if (help.open) return;
+    clearSprintInputs();
     resumeAfterHelp = activePlay() || (settings.open && resumeAfterSettings);
     if (settings.open) { resumeAfterSettings = false; settings.close(); }
     if (activePlay()) setState('paused');
@@ -1957,7 +2058,15 @@
   }
 
   addEventListener('keydown', event => {
-    if (!isActive() || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!isActive() || event.metaKey || event.ctrlKey) return;
+    const isSprintCode = (SPRINT_SOLO_CODES.has(event.code) || SPRINT_P2_CODES.has(event.code)) && event.key !== '?';
+    if (isSprintCode && !settings.open && !help.open && event.target !== timeNumInput) {
+      if (event.target && event.target.closest && event.target.closest('#ai-lab') && /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
+      if (event.code === 'AltRight' || (humanCount === 2 && event.code === 'Slash')) event.preventDefault();
+      heldSprintCodes.add(event.code);
+      return;
+    }
+    if (event.altKey && !heldSprintCodes.has('AltRight')) return;
     if (event.key === 'Escape' && !settings.open && !help.open && !document.getElementById('ai-lab').hidden) {
       window.snakeLabState.closeLab(); return;
     }
@@ -2019,17 +2128,22 @@
     }
   });
 
-  // Touch swipe controls (Multi): continuous swipe steers Human 1 + tap starts/restarts
+  addEventListener('keyup', event => {
+    if (SPRINT_SOLO_CODES.has(event.code) || SPRINT_P2_CODES.has(event.code)) heldSprintCodes.delete(event.code);
+  });
+
+  // Touch swipe controls (Multi): continuous swipe steers Human 1 + 2nd-finger hold to sprint + tap starts/restarts
   {
     let tx = 0, ty = 0, swiped = false, lastDir = '', tracking = false;
     const SWIPE_PX = 22;
     canvas.addEventListener('touchstart', e => {
-      if (!isActive() || settings.open || help.open || e.touches.length !== 1) { tracking = false; return; }
+      if (!isActive() || settings.open || help.open) { tracking = false; touchSprint = false; return; }
+      if (e.touches.length >= 2) { touchSprint = true; return; }
       const t = e.touches[0];
       tx = t.clientX; ty = t.clientY; swiped = false; lastDir = ''; tracking = true;
     }, { passive: true });
     canvas.addEventListener('touchmove', e => {
-      if (!tracking || !isActive() || e.touches.length !== 1) return;
+      if (!tracking || !isActive() || e.touches.length < 1) return;
       e.preventDefault();
       const t = e.touches[0];
       const dx = t.clientX - tx, dy = t.clientY - ty;
@@ -2041,12 +2155,13 @@
       const idx = roster.indexOf('human-wasd');
       if (idx >= 0 && (state === 'running' || state === 'countdown')) queueDirection(idx, dirName);
     }, { passive: false });
-    canvas.addEventListener('touchend', () => {
-      if (!tracking || !isActive()) return;
+    canvas.addEventListener('touchend', e => {
+      if (e.touches.length < 2) touchSprint = false;
+      if (!tracking || !isActive() || e.touches.length > 0) return;
       tracking = false;
       if (!swiped && (state === 'ready' || state === 'over' || state === 'paused')) startOrRestart();
     }, { passive: true });
-    canvas.addEventListener('touchcancel', () => { tracking = false; }, { passive: true });
+    canvas.addEventListener('touchcancel', () => { tracking = false; touchSprint = false; }, { passive: true });
   }
   window.addEventListener('blur', autoPause);
   document.addEventListener('visibilitychange', () => { if (document.hidden) autoPause(); else audio.sync(); });
@@ -2074,7 +2189,7 @@
   (window.snakeModes = window.snakeModes || {})[2] = {
     canLeave: () => state === 'ready' || state === 'over',
     activate() { reloadPreferences(); switchLocked = null; lastSetupSig = ''; updateHud(); resize(); startLoop(); },
-    deactivate() { stopLoop(); audio.sync(); },
+    deactivate() { clearSprintInputs(); stopLoop(); audio.sync(); },
     getRoster: () => roster.slice(),
     getObstacles: () => obstacleCount,
     getConfig: () => ({

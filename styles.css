@@ -273,6 +273,7 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2, body:no
 .m-status { font-size:11px; color:var(--dim); height:14px; line-height:14px;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
 .m-status.is-shield { color:var(--yellow); opacity:.86; }
+.m-status.is-sprint { color:var(--orange); opacity:.92; }
 .m-status.is-dead { color:#a8a69e; }
 .m-status.is-out { color:#7a7870; }
 .m-right { display:flex; flex-direction:column; align-items:flex-end; gap:2px; flex-shrink:0; }

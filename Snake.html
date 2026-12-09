@@ -86,6 +86,7 @@ try {
     <h2>Gameplay</h2>
     <div class="rules-list">
       <div class="rules-row"><b>Growth &amp; Speed</b><span>Start at Length 2 on an empty board; each yellow food adds <em>+2</em>. Speed increases in 1 cell/s steps as you grow up to the mode cap. Mode locks during a run; press <em>R</em> to reset.</span></div>
+      <div class="rules-row"><b>Sprint (1.5×)</b><span>Hold <em>Shift</em> (or <em>Right Option</em> / 2nd finger on touch) to move <em>1.5×</em> faster. Burns <em>−1</em> length every 8 sprinting steps and stops automatically at Length <em>3</em> (burned length disappears without dropping food).</span></div>
       <div class="rules-row"><b>Crashing</b><span>In Easy, Normal and Hard, hitting a wall, obstacle or your own body ends the run. Filling the entire board wins.</span></div>
       <div class="rules-row"><b>Timed Mode</b><span>5 minutes with Hard obstacles. Crashes keep your length and revive after <em>5 seconds</em>; a preview outline with a solid directional head appears 3 seconds before revival.</span></div>
       <div class="rules-row"><b>Pause</b><span>All 1P modes (including Timed) can be paused with <em>Space</em> or the <em>Pause</em> button, and auto-pause when opening menus or switching tabs.</span></div>
@@ -97,6 +98,7 @@ try {
     <h2>Controls</h2>
     <div class="shortcuts">
       <p><kbd>Arrows / WASD</kbd>Steer (or swipe on touch)</p>
+      <p><kbd>Shift / R-Opt</kbd>Hold to sprint 1.5× (2nd finger on touch)</p>
       <p><kbd>Space / Tap</kbd>Start, pause / resume</p>
       <p><kbd>R</kbd>Reset without starting</p>
       <p><kbd>V / L</kbd>AI overlay / AI Lab</p>
@@ -133,7 +135,7 @@ try {
     <div class="multi-clock-group">
       <output id="clock" aria-label="Match clock">3:00</output>
       <output id="multi-speed-readout" aria-label="Current speed" data-tip-title="Arena Speed" data-tip="Ramps steadily from 10 to 14 cells/s across the match (or first 3 min in Survival).">10 c/s</output>
-      <div id="multi-survival-pill" hidden="" aria-live="off" data-tip-title="Global Decay" data-tip="Shared by all snakes. After 15s grace, alive non-shielded snakes lose −1 length at 0s (dropping below 2 eliminates you). In the final 10×10 zone, Decay speeds up and food drops to 1.">
+      <div id="multi-survival-pill" hidden="" aria-live="off" data-tip-title="Global Decay" data-tip="Shared by all snakes. After 15s grace, Decay ramps smoothly faster across the match, draining −1 length at 0s (dropping below 2 eliminates you).">
         <span id="multi-survival-label">Grace 15s</span>
         <span class="surv-bar" aria-hidden="true"><span id="multi-survival-fill"></span></span>
       </div>
@@ -191,10 +193,10 @@ try {
     <span id="setup-survival" class="setup-wrap" hidden="">
       <div class="setup-group" role="group" aria-label="Global decay rate">
         <span class="setup-label">Decay</span>
-        <button type="button" data-decay="off" data-tip-title="Decay · Off" data-tip="No regular length drain while shrinking. Once the final 10×10 zone locks, −1 / 4s decay kicks in so a single winner is always decided.">Off</button>
-        <button type="button" data-decay="slow" data-tip-title="Decay · Slow" data-tip="15s opening grace, then every alive snake loses −1 length every 8s. Dropping below 2 eliminates you.">Slow</button>
-        <button type="button" data-decay="steady" data-tip-title="Decay · Steady" data-tip="15s opening grace, then every alive snake loses −1 length every 5s. Dropping below 2 eliminates you.">Steady</button>
-        <button type="button" data-decay="fast" data-tip-title="Decay · Fast" data-tip="15s opening grace, then every alive snake loses −1 length every 3s. Dropping below 2 eliminates you.">Fast</button>
+        <button type="button" data-decay="off" data-tip-title="Decay · Off" data-tip="No regular length drain while shrinking. Once the final 10×10 zone locks, decay activates and ramps gently 6s → 3.5s so a winner is always decided.">Off</button>
+        <button type="button" data-decay="slow" data-tip-title="Decay · Slow" data-tip="15s opening grace, then ramps smoothly 14s → 6.5s over 3m (down to 4.2s in the final 10×10 zone). Dropping below 2 eliminates you.">Slow</button>
+        <button type="button" data-decay="steady" data-tip-title="Decay · Steady" data-tip="15s opening grace, then ramps smoothly 10s → 4.5s over 3m (down to 3.5s in the final 10×10 zone). Dropping below 2 eliminates you.">Steady</button>
+        <button type="button" data-decay="fast" data-tip-title="Decay · Fast" data-tip="15s opening grace, then ramps smoothly 7s → 3.0s over 3m (holds at 3.0s floor in the final 10×10 zone). Dropping below 2 eliminates you.">Fast</button>
       </div>
     </span>
   </div>
@@ -219,9 +221,10 @@ try {
     <h2>Core Rules</h2>
     <div class="rules-list">
       <div class="rules-row"><b>Shared Basics</b><span><em>2 to 12 snakes</em> share one board (0–2 humans plus AI), starting at Length <em>2</em> with <em>+2</em> per food. Hitting a wall, closed border, obstacle, body, or colliding head-on is a crash. Optional <em>0–40</em> dynamic obstacles build up over 30s and rotate within ±2.</span></div>
+      <div class="rules-row"><b>Sprint (1.5×)</b><span>Hold sprint at Length <em>≥ 4</em> to move <em>1.5×</em> faster for overtakes, cut-offs, and food steals. Burns <em>−1</em> length every 8 boosted cells and stops automatically at Length <em>3</em> (no food dropped).</span></div>
       <div class="rules-row"><b>Timed Mode</b><span>Countdown from <em>1–60 min</em> (default 3m). Crashing loses <em>20% length</em> (min 2, floor 2). Longest snake at 0:00 wins.</span></div>
-      <div class="rules-row"><b>Survival Mode</b><span><em>Length is your life.</em> Crashing <em>halves your length</em> (rounded down); Global Decay drains <em>−1</em> on a shared timer after 15s grace (<em>Off</em>, <em>Slow</em> 8s, <em>Steady</em> 5s, <em>Fast</em> 3s). Dropping below <em>2</em> eliminates you.</span></div>
-      <div class="rules-row"><b>Shrinking Border</b><span>Always active in Survival: after 30s, walls close inward every 15s (with a 3s warning) into a <em>10×10</em> final zone. Once locked, food drops to <em>1</em> and Decay accelerates until one survivor remains.</span></div>
+      <div class="rules-row"><b>Survival Mode</b><span><em>Length is your life.</em> Crashing <em>halves your length</em> (rounded down); Global Decay starts slow after 15s grace and ramps faster across the match (<em>Off</em>: Final 6→3.5s, <em>Slow</em>: 14→6.5→4.2s, <em>Steady</em>: 10→4.5→3.5s, <em>Fast</em>: 7→3.0s). Dropping below <em>2</em> eliminates you.</span></div>
+      <div class="rules-row"><b>Shrinking Border</b><span>Always active in Survival: after 30s, walls close inward every 15s (with a 3s warning) into a <em>10×10</em> final zone. Once locked, food drops to <em>1</em> and Decay eases down to its endgame floor until one survivor remains.</span></div>
       <div class="rules-row"><b>Loot &amp; Shield</b><span>In <em>3+ snake matches</em>, crashes drop contestable corpse food (<em>1 per 2 length lost</em>; capped in tight Survival zones). Surviving snakes revive after <em>3s</em> with a <em>2s</em> golden shield (pass through snakes/obstacles and skip Decay; walls and closed borders still kill).</span></div>
     </div>
   </section>
@@ -238,8 +241,9 @@ try {
     <h2>Controls</h2>
     <div class="shortcuts">
       <p><kbd>WASD / Arrows</kbd>P1 / P2 (both steer P1 if 1 human)</p>
-      <p><kbd>Touch</kbd>Swipe steers P1 · tap starts / replays</p>
-      <p><kbd>Xbox Pad</kbd>D-pad / stick, A start, View reset, LB/RB slot</p>
+      <p><kbd>L-Shift / R-Opt</kbd>Sprint 1.5× · P1 L-Shift, P2 R-Opt (or / · Num0); either if 1 human</p>
+      <p><kbd>Touch</kbd>Swipe steers P1 · 2nd finger sprint · tap starts</p>
+      <p><kbd>Xbox Pad</kbd>D-pad / stick, RT / X sprint, A start, View reset, LB/RB slot</p>
       <p><kbd>Space / R</kbd>Start, pause, replay / reset</p>
       <p><kbd>V / L</kbd>AI overlay / AI Lab</p>
       <p><kbd>F / Tab / M</kbd>Fullscreen / settings / music</p>

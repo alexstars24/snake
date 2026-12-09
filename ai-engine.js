@@ -758,8 +758,11 @@
     if (bestSafePath && bestSafePath.length) {
       const first = bestSafePath[0];
       const vis = (opts && opts.overlay) ? floodFill(cols, rows, first.x, first.y, lethalNow, cols * rows, -1, true, false).cells : null;
+      const sprint1P = !!(difficulty === timedMode && typeof timeRemaining === 'number' && timeRemaining <= 12000 &&
+        snake.length >= 6 && bestSafePath.length >= 2 && bestSafePath.length <= 12);
       return {
         dir: [first.x - hx, first.y - hy],
+        sprint: sprint1P,
         intent: 'Verified food',
         debug: { head: snake[0], path: bestSafePath, reachable: vis, safeCount: bestSafePath.length }
       };
@@ -2913,6 +2916,94 @@
     };
   }
 
+  // Skill-graded 1.5× sprint decision (burns -1 length every 8 sprinting steps, stops at length 3, no drops).
+  function decideMultiSprint(engineId, state, meIdx, res) {
+    const me = state.players[meIdx];
+    const minLen = state.sprintMinLen || 4;
+    const burnSteps = state.sprintBurnSteps || 8;
+    if (!me || !me.alive || me.body.length < minLen || !res || res.intent === 'Trapped') return false;
+    const len = me.body.length;
+    const hx = me.body[0].x, hy = me.body[0].y;
+    const isSurvival = state.mode === 'survival';
+    const bm = getLiveBoundsMetrics(state.cols, state.rows, state.bounds);
+    const onWarn = !!(state.shrinkSoon && isWarningEdge(hx, hy, bm, state.shrinkDelta));
+    const dt = state.stepMs || 100;
+    const shrinkTicks = (state.shrinkSoon && typeof state.shrinkLeft === 'number' && state.shrinkLeft > 0) ? Math.ceil(state.shrinkLeft / dt) : (state.shrinkSoon ? 10 : 999);
+
+    // Nearest food & closest opponent distance to that food
+    let dMe = 999, dOpp = 999;
+    const foods = state.foods || [];
+    if (foods.length) {
+      let tgt = foods[0];
+      for (let f = 0; f < foods.length; f++) {
+        const d = manhattan(hx, hy, foods[f].x, foods[f].y);
+        if (d < dMe) { dMe = d; tgt = foods[f]; }
+      }
+      for (let i = 0; i < state.players.length; i++) {
+        if (i === meIdx || !state.players[i].alive) continue;
+        const d = manhattan(state.players[i].body[0].x, state.players[i].body[0].y, tgt.x, tgt.y);
+        if (d < dOpp) dOpp = d;
+      }
+    }
+
+    if (engineId === 'easy') {
+      const mem = getAIMem(me);
+      if (mem.sprintBurst > 0) { mem.sprintBurst--; return len >= 6; }
+      if (len >= 8 && dMe >= 2 && dMe <= 10 && Math.random() < 0.065) {
+        mem.sprintBurst = 3 + Math.floor(Math.random() * 4);
+        return true;
+      }
+      return false;
+    }
+
+    if (engineId === 'medium') {
+      if (onWarn && len >= minLen) return true;
+      if (isSurvival && len <= 4 && state.decaySoon && dMe >= 2 && dMe <= 7) return true;
+      if (len >= 7 && dMe >= 2 && dMe <= 10 && dOpp <= dMe + 4 && dOpp >= Math.ceil(dMe / 1.5) - 1) return true;
+      return false;
+    }
+
+    if (engineId === 'hard') {
+      if (onWarn && len >= minLen) return true;
+      if (isSurvival && len <= 4 && state.decaySoon && dMe >= 2 && dMe <= 7) return true;
+      if (isSurvival && len <= 4) return false;
+      if (res.intent === 'Cut-off block' && len >= 6) return true;
+      if (res.intent === 'Food deny' && len >= 6 && dMe <= 12) return true;
+      if (len >= 6 && dMe >= 2 && dMe <= 12 && dOpp <= dMe + 3 && dOpp >= Math.ceil(dMe / 1.5) - 1) return true;
+      return false;
+    }
+
+    if (engineId === 'optimal') {
+      const intent = res.intent || '';
+      if (intent === 'Space coil' || intent === 'Endgame lock' || intent === 'Shield landing') return false;
+      // Emergency / forced-win overrides even across crash-life boundaries
+      if (onWarn && shrinkTicks <= 14) return true;
+      if (intent === 'Cut-off kill') return true;
+      if (isSurvival && len <= 4 && state.decaySoon && dMe >= 2 && dMe <= 6) return true;
+      // Protect Survival power-of-2 crash-life thresholds (4 -> 3 is 1-hit lethal; 8 -> 7 loses 3rd life)
+      const burnNear = (me.sprintBurn || 0) >= burnSteps - 2;
+      if (isSurvival && (len <= 4 || (len === 8 && burnNear))) return false;
+      if (intent === 'Starve deny' && len >= 6 && dMe <= 14) return true;
+      if (intent === 'Zone squeeze' && len >= 6) return true;
+      if (intent === 'Shield rush' && len >= (isSurvival ? 8 : 6) && dMe <= 14) return true;
+      // Contested food steal: spending ~0.5-1 length to flip a contested apple (+2) yields net +3..+4 swing
+      if (len >= (isSurvival ? 6 : 5) && dMe >= 2 && dMe <= 14 && dOpp <= dMe + 2 && dOpp >= Math.ceil(dMe / 1.5) - 1) return true;
+      // Timed final-15s sprint when trailing or close to maximize final apples before 0:00
+      if (!isSurvival && typeof state.timeLeft === 'number' && state.timeLeft <= 15000 && len >= 6 && dMe >= 2 && dMe <= 12) {
+        let bestOpp = 0;
+        for (let i = 0; i < state.players.length; i++) {
+          if (i === meIdx) continue;
+          const l = state.players[i].alive ? state.players[i].body.length : (state.players[i].nextLength || 2);
+          if (l > bestOpp) bestOpp = l;
+        }
+        if (len <= bestOpp + 2) return true;
+      }
+      return false;
+    }
+
+    return false;
+  }
+
   function chooseMulti(engineId, state, playerIndex, opts) {
     const t0 = nowMs();
     let res;
@@ -2921,6 +3012,7 @@
     else if (engineId === 'hard') res = chooseMultiHard(state, playerIndex);
     else if (engineId === 'optimal') res = chooseMultiOptimal(state, playerIndex, opts);
     else res = { dir: state.players[playerIndex].dir, intent: 'Human', debug: { head: state.players[playerIndex].body[0] } };
+    res.sprint = decideMultiSprint(engineId, state, playerIndex, res);
     res.latencyMs = nowMs() - t0;
     return res;
   }
@@ -3028,7 +3120,8 @@
       players.push({
         id: i,
         body: [{ x: sx, y: sy }, { x: sx - dir[0], y: sy - dir[1] }],
-        dir, alive: true, invuln: 0, respawnIn: 0, nextLength: 2
+        dir, alive: true, invuln: 0, respawnIn: 0, nextLength: 2,
+        movePhase: 0, sprinting: false, aiSprint: false, sprintBurn: 0
       });
     }
 
@@ -3063,106 +3156,135 @@
     };
     for (let k = 0; k < Math.min(N, maxFoods); k++) spawnF();
 
-    let nextFood = 25;
+    const SPRINT_MIN = 4, SPRINT_BURN = 8;
+    const totalSubTicks = totalTicks * 3;
+    let nextFood = 75;
     const deaths = new Array(N).fill(0);
     const latSum = new Array(N).fill(0), latCnt = new Array(N).fill(0);
 
-    for (let t = 0; t < totalTicks; t++) {
-      const timeLeft = (totalTicks - t) * 100;
+    for (let st = 0; st < totalSubTicks; st++) {
+      const timeLeft = Math.round(((totalSubTicks - st) * 100) / 3);
       nextFood--;
       if (nextFood <= 0) {
-        nextFood = 20 + Math.floor(Math.random() * 28);
+        nextFood = 60 + Math.floor(Math.random() * 84);
         if (foods.length < maxFoods && Math.random() < (1 - foods.length / maxFoods)) spawnF();
       }
 
-      const info = players.map((p, i) => {
-        if (!p.alive) return null;
-        const res = chooseMulti(engineIds[i], { cols: c, rows: r, players, foods, obstacles, timeLeft, stepMs: 100 }, i, null);
-        p.dir = res.dir;
-        latSum[i] += res.latencyMs;
-        latCnt[i]++;
-        const head = { x: p.body[0].x + p.dir[0], y: p.body[0].y + p.dir[1] };
-        return { p, head, eating: foods.findIndex(f => f.x === head.x && f.y === head.y) };
-      });
-
-      const bodyAfter = i => info[i] ? (info[i].eating >= 0 ? players[i].body : players[i].body.slice(0, -1)) : [];
-      const dead = new Array(N).fill(false);
-      const headOn = new Array(N).fill(false);
-
+      const stepping = new Uint8Array(N);
+      let anyStep = false;
       for (let i = 0; i < N; i++) {
-        const a = info[i];
-        if (!a) continue;
-        const h = a.head;
-        if (h.x < 0 || h.x >= c || h.y < 0 || h.y >= r) { dead[i] = true; continue; }
-        if (a.p.invuln > 0) continue;
-        if (obsSet.has(h.x + ',' + h.y)) { dead[i] = true; continue; }
-        if (bodyAfter(i).some(pt => pt.x === h.x && pt.y === h.y)) { dead[i] = true; continue; }
-        for (let j = 0; j < N; j++) {
-          if (j === i || !players[j].alive || players[j].invuln > 0) continue;
-          if (bodyAfter(j).some(pt => pt.x === h.x && pt.y === h.y)) { dead[i] = true; break; }
-        }
+        const p = players[i];
+        if (!p.alive) continue;
+        p.sprinting = p.body.length >= SPRINT_MIN && !!p.aiSprint;
+        p.movePhase += p.sprinting ? 3 : 2;
+        if (p.movePhase >= 6) { p.movePhase -= 6; stepping[i] = 1; anyStep = true; }
       }
-      for (let i = 0; i < N; i++) {
-        if (!info[i] || players[i].invuln > 0) continue;
-        for (let j = i + 1; j < N; j++) {
-          if (!info[j] || players[j].invuln > 0) continue;
-          if (info[i].head.x === info[j].head.x && info[i].head.y === info[j].head.y) {
-            dead[i] = dead[j] = headOn[i] = headOn[j] = true;
+
+      if (anyStep) {
+        const info = players.map((p, i) => {
+          if (!p.alive || !stepping[i]) return null;
+          const res = chooseMulti(engineIds[i], { cols: c, rows: r, players, foods, obstacles, timeLeft, stepMs: 100, sprintMinLen: SPRINT_MIN, sprintBurnSteps: SPRINT_BURN }, i, null);
+          p.dir = res.dir;
+          p.aiSprint = !!res.sprint && p.body.length >= SPRINT_MIN;
+          p.sprinting = p.aiSprint;
+          latSum[i] += res.latencyMs;
+          latCnt[i]++;
+          const head = { x: p.body[0].x + p.dir[0], y: p.body[0].y + p.dir[1] };
+          return { p, head, eating: foods.findIndex(f => f.x === head.x && f.y === head.y) };
+        });
+
+        const bodyAfter = i => {
+          if (!players[i].alive) return [];
+          const inf = info[i];
+          return (!inf || inf.eating >= 0) ? players[i].body : players[i].body.slice(0, -1);
+        };
+        const dead = new Array(N).fill(false);
+
+        for (let i = 0; i < N; i++) {
+          const a = info[i];
+          if (!a) continue;
+          const h = a.head;
+          if (h.x < 0 || h.x >= c || h.y < 0 || h.y >= r) { dead[i] = true; continue; }
+          if (a.p.invuln > 0) continue;
+          if (obsSet.has(h.x + ',' + h.y)) { dead[i] = true; continue; }
+          if (bodyAfter(i).some(pt => pt.x === h.x && pt.y === h.y)) { dead[i] = true; continue; }
+          for (let j = 0; j < N; j++) {
+            if (j === i || !players[j].alive || players[j].invuln > 0) continue;
+            if (bodyAfter(j).some(pt => pt.x === h.x && pt.y === h.y)) { dead[i] = true; break; }
           }
         }
-      }
+        for (let i = 0; i < N; i++) {
+          if (!info[i] || players[i].invuln > 0) continue;
+          for (let j = i + 1; j < N; j++) {
+            if (!info[j] || players[j].invuln > 0) continue;
+            if (info[i].head.x === info[j].head.x && info[i].head.y === info[j].head.y) {
+              dead[i] = dead[j] = true;
+            }
+          }
+        }
 
-      const eatenIndices = new Set();
-      const corpseDrops = [];
-      for (let i = 0; i < N; i++) {
-        const a = info[i];
-        if (!a) continue;
-        const p = a.p;
-        if (dead[i]) {
-          deaths[i]++;
-          const oldBody = p.body.slice();
-          const rawLoss = Math.min(p.body.length - 2, Math.max(2, Math.floor(p.body.length / 10) * 2));
-          p.alive = false; p.respawnIn = 3000;
-          p.nextLength = Math.max(2, p.body.length - rawLoss);
-          if (N >= 3 && rawLoss >= 2) corpseDrops.push({ body: oldBody, count: Math.floor(rawLoss / 2) });
-        } else {
-          p.body.unshift(a.head);
-          if (a.eating >= 0 && !eatenIndices.has(a.eating)) {
-            p.body.push({ ...p.body[p.body.length - 1] });
-            eatenIndices.add(a.eating);
+        const eatenIndices = new Set();
+        const corpseDrops = [];
+        for (let i = 0; i < N; i++) {
+          const a = info[i];
+          if (!a) continue;
+          const p = a.p;
+          if (dead[i]) {
+            deaths[i]++;
+            const oldBody = p.body.slice();
+            const rawLoss = Math.min(p.body.length - 2, Math.max(2, Math.floor(p.body.length / 10) * 2));
+            p.alive = false; p.respawnIn = 3000;
+            p.movePhase = 0; p.sprinting = false; p.aiSprint = false; p.sprintBurn = 0;
+            p.nextLength = Math.max(2, p.body.length - rawLoss);
+            if (N >= 3 && rawLoss >= 2) corpseDrops.push({ body: oldBody, count: Math.floor(rawLoss / 2) });
           } else {
-            p.body.pop();
+            p.body.unshift(a.head);
+            if (a.eating >= 0 && !eatenIndices.has(a.eating)) {
+              p.body.push({ ...p.body[p.body.length - 1] });
+              eatenIndices.add(a.eating);
+            } else {
+              p.body.pop();
+            }
+            if (p.sprinting && p.body.length >= SPRINT_MIN) {
+              p.sprintBurn++;
+              if (p.sprintBurn >= SPRINT_BURN) {
+                p.sprintBurn = 0;
+                if (p.body.length > SPRINT_MIN - 1) p.body.pop();
+                if (p.body.length < SPRINT_MIN) { p.sprinting = false; p.aiSprint = false; }
+              }
+            } else if (!p.sprinting) p.sprintBurn = 0;
           }
         }
-      }
-      if (eatenIndices.size) foods = foods.filter((_, idx) => !eatenIndices.has(idx));
-      if (corpseDrops.length) {
-        const taken = new Set(obsSet);
-        for (const q of players) if (q.alive) for (const pt of q.body) taken.add(pt.x + ',' + pt.y);
-        for (const f of foods) taken.add(f.x + ',' + f.y);
-        for (const d of corpseDrops) {
-          const seen = new Set(), spots = [];
-          for (const pt of d.body) {
-            if (pt.x < 0 || pt.x >= c || pt.y < 0 || pt.y >= r) continue;
-            const k = pt.x + ',' + pt.y;
-            if (seen.has(k) || taken.has(k)) continue;
-            seen.add(k); spots.push(pt);
-          }
-          const n = Math.min(d.count, spots.length);
-          for (let k = 0; k < n; k++) {
-            const idx = n === 1 ? 0 : Math.floor((k * (spots.length - 1)) / (n - 1));
-            const pt = spots[idx];
-            foods.push({ x: pt.x, y: pt.y, drop: true });
-            taken.add(pt.x + ',' + pt.y);
+        if (eatenIndices.size) foods = foods.filter((_, idx) => !eatenIndices.has(idx));
+        if (corpseDrops.length) {
+          const taken = new Set(obsSet);
+          for (const q of players) if (q.alive) for (const pt of q.body) taken.add(pt.x + ',' + pt.y);
+          for (const f of foods) taken.add(f.x + ',' + f.y);
+          for (const d of corpseDrops) {
+            const seen = new Set(), spots = [];
+            for (const pt of d.body) {
+              if (pt.x < 0 || pt.x >= c || pt.y < 0 || pt.y >= r) continue;
+              const k = pt.x + ',' + pt.y;
+              if (seen.has(k) || taken.has(k)) continue;
+              seen.add(k); spots.push(pt);
+            }
+            const n = Math.min(d.count, spots.length);
+            for (let k = 0; k < n; k++) {
+              const idx = n === 1 ? 0 : Math.floor((k * (spots.length - 1)) / (n - 1));
+              const pt = spots[idx];
+              foods.push({ x: pt.x, y: pt.y, drop: true });
+              taken.add(pt.x + ',' + pt.y);
+            }
           }
         }
+        if (!foods.length) spawnF();
       }
-      if (!foods.length) spawnF();
 
+      const subDt = 100 / 3;
       for (const p of players) {
-        p.invuln = Math.max(0, p.invuln - 100);
+        p.invuln = Math.max(0, p.invuln - subDt);
         if (!p.alive) {
-          p.respawnIn -= 100;
+          p.respawnIn -= subDt;
           if (p.respawnIn <= 0) {
             let sx = 4 + Math.floor(Math.random() * (c - 8)), sy = 3 + Math.floor(Math.random() * (r - 6));
             for (let k = 0; k < 35; k++) {
@@ -3177,6 +3299,7 @@
             p.body = Array.from({ length: p.nextLength }, () => ({ x: sx, y: sy }));
             p.dir = sx < c / 2 ? [1, 0] : [-1, 0];
             p.alive = true; p.invuln = 2000;
+            p.movePhase = 0; p.sprinting = false; p.aiSprint = false; p.sprintBurn = 0;
           }
         }
       }
@@ -3293,19 +3416,19 @@
     const maxTicks = o.maxTicks || 4200;
     const DECAY_MAP = {
       off: null,
-      slow:   { grace: 15000, interval: 8000, amount: 1 },
-      steady: { grace: 15000, interval: 5000, amount: 1 },
-      fast:   { grace: 15000, interval: 3000, amount: 1 },
+      slow:   { grace: 15000, start: 14000, end: 6500, floor: 4200, amount: 1 },
+      steady: { grace: 15000, start: 10000, end: 4500, floor: 3500, amount: 1 },
+      fast:   { grace: 15000, start: 7000,  end: 3000, floor: 3000, amount: 1 },
       // Legacy aliases
-      easy:   { grace: 15000, interval: 8000, amount: 1 },
-      normal: { grace: 15000, interval: 5000, amount: 1 },
-      hard:   { grace: 15000, interval: 3000, amount: 1 }
+      easy:   { grace: 15000, start: 14000, end: 6500, floor: 4200, amount: 1 },
+      normal: { grace: 15000, start: 10000, end: 4500, floor: 3500, amount: 1 },
+      hard:   { grace: 15000, start: 7000,  end: 3000, floor: 3000, amount: 1 }
     };
     let baseDecay = null;
     if (typeof o.decay === 'string' && (o.decay in DECAY_MAP)) {
       baseDecay = DECAY_MAP[o.decay];
     } else if (o.decayInterval !== undefined) {
-      baseDecay = o.decayInterval > 0 ? { grace: o.decayGrace !== undefined ? o.decayGrace : 15000, interval: o.decayInterval, amount: o.decayAmount !== undefined ? o.decayAmount : 1 } : null;
+      baseDecay = o.decayInterval > 0 ? { grace: o.decayGrace !== undefined ? o.decayGrace : 15000, start: o.decayInterval, end: Math.max(3000, Math.round(o.decayInterval * 0.5)), floor: 3000, amount: o.decayAmount !== undefined ? o.decayAmount : 1 } : null;
     } else {
       baseDecay = DECAY_MAP.steady;
     }
@@ -3324,7 +3447,8 @@
       players.push({
         id: i, body: [{ x: sx, y: sy }, { x: sx - dir[0], y: sy - dir[1] }],
         dir, alive: true, eliminated: false, rank: 0, peakLen: 2,
-        invuln: 0, respawnIn: 0, nextLength: 2
+        invuln: 0, respawnIn: 0, nextLength: 2,
+        movePhase: 0, sprinting: false, aiSprint: false, sprintBurn: 0
       });
     }
 
@@ -3365,11 +3489,20 @@
     const curDecayCfg = () => {
       const inSD = sdStart >= 0;
       const sdSec = inSD ? Math.max(0, (matchTime - sdStart) / 1000) : 0;
-      const mult = inSD ? (1 + 0.4 * Math.floor(sdSec / 15)) : 1;
       if (baseDecay) {
-        return { interval: Math.max(1400, Math.round(baseDecay.interval / mult)), amount: baseDecay.amount };
+        const elapsedActive = Math.max(0, matchTime - baseDecay.grace);
+        const frac = Math.min(1, elapsedActive / 180000);
+        let interval = baseDecay.start + (baseDecay.end - baseDecay.start) * frac;
+        if (inSD && baseDecay.floor < interval) {
+          const sdFrac = Math.min(1, sdSec / 60);
+          interval = Math.max(baseDecay.floor, interval + (baseDecay.floor - interval) * sdFrac);
+        }
+        return { interval: Math.max(baseDecay.floor, Math.round(interval)), amount: baseDecay.amount };
       }
-      if (inSD) return { interval: Math.max(1400, Math.round(4000 / mult)), amount: 1 };
+      if (inSD) {
+        const sdFrac = Math.min(1, sdSec / 90);
+        return { interval: Math.max(3500, Math.round(6000 + (3500 - 6000) * sdFrac)), amount: 1 };
+      }
       return null;
     };
 
@@ -3425,6 +3558,7 @@
       const elim = halved < 2;
       const loss = elim ? curLen : (curLen - halved);
       p.alive = false;
+      p.movePhase = 0; p.sprinting = false; p.aiSprint = false; p.sprintBurn = 0;
       const b = liveB();
       const area = Math.max(1, (b.maxX - b.minX + 1) * (b.maxY - b.minY + 1));
       const cnt = Math.min(4, Math.max(elim ? 1 : 0, Math.floor(loss / 2)));
@@ -3437,16 +3571,19 @@
       dropLoot(oldBody, cnt);
     };
 
+    const SPRINT_MIN = 4, SPRINT_BURN = 8;
     let ticksRun = 0;
-    for (let t = 0; t < maxTicks; t++) {
-      ticksRun = t + 1;
+    const maxSubTicks = maxTicks * 3;
+    for (let st = 0; st < maxSubTicks; st++) {
+      ticksRun = Math.floor(st / 3) + 1;
       const spd = Math.min(14, 10 + Math.floor((matchTime / 180000) * 5));
-      const dt = 1000 / spd;
+      const baseDt = 1000 / spd;
+      const dt = baseDt / 3;
       matchTime += dt;
 
       if (sdStart < 0 && !canShrink()) {
         sdStart = matchTime;
-        if (decayPhase === 'off') { decayPhase = 'active'; decayLeft = 4000; }
+        if (decayPhase === 'off') { decayPhase = 'active'; decayLeft = 6000; }
         if (foods.length > 1) foods.length = 1;
       }
 
@@ -3459,7 +3596,7 @@
       nextFoodMs -= dt;
       if (nextFoodMs <= 0) {
         if (sdStart >= 0) {
-          nextFoodMs = 2600 + Math.random() * 1400;
+          nextFoodMs = 4000 + Math.random() * 1500;
           if (foods.length < 1) spawnF();
         } else {
           nextFoodMs = 2000 + Math.random() * 3000;
@@ -3467,56 +3604,83 @@
         }
       }
 
-      const info = players.map((p, i) => {
-        if (!p.alive) return null;
-        const res = chooseMulti(engineIds[i], {
-          cols: c, rows: r, players, foods, obstacles, timeLeft: 999999, stepMs: dt,
-          bounds, shrinkSoon, shrinkDelta, shrinkLeft: canShrink() ? shrinkLeft : 0,
-          decaySoon, decayLeft: (dc && decayPhase === 'active') ? decayLeft : 0,
-          decayInterval: dc ? dc.interval : 0, decayAmount: dc ? dc.amount : 0, suddenDeath: sdStart >= 0, mode: 'survival'
-        }, i, null);
-        p.dir = res.dir;
-        latSum[i] += res.latencyMs; latCnt[i]++;
-        const head = { x: p.body[0].x + p.dir[0], y: p.body[0].y + p.dir[1] };
-        return { p, head, eating: foods.findIndex(f => f.x === head.x && f.y === head.y) };
-      });
-
-      const bodyAfter = i => info[i] ? (info[i].eating >= 0 ? players[i].body : players[i].body.slice(0, -1)) : [];
-      const dead = new Array(N).fill(false);
+      const stepping = new Uint8Array(N);
+      let anyStep = false;
       for (let i = 0; i < N; i++) {
-        const a = info[i]; if (!a) continue;
-        const h = a.head;
-        if (!inLive(h.x, h.y)) { dead[i] = true; continue; }
-        if (a.p.invuln > 0) continue;
-        if (obsSet.has(h.x + ',' + h.y)) { dead[i] = true; continue; }
-        if (bodyAfter(i).some(pt => pt.x === h.x && pt.y === h.y)) { dead[i] = true; continue; }
-        for (let j = 0; j < N; j++) {
-          if (j === i || !players[j].alive || players[j].invuln > 0) continue;
-          if (bodyAfter(j).some(pt => pt.x === h.x && pt.y === h.y)) { dead[i] = true; break; }
-        }
-      }
-      for (let i = 0; i < N; i++) {
-        if (!info[i] || players[i].invuln > 0) continue;
-        for (let j = i + 1; j < N; j++) {
-          if (!info[j] || players[j].invuln > 0) continue;
-          if (info[i].head.x === info[j].head.x && info[i].head.y === info[j].head.y) dead[i] = dead[j] = true;
-        }
+        const p = players[i];
+        if (!p.alive) continue;
+        p.sprinting = p.body.length >= SPRINT_MIN && !!p.aiSprint;
+        p.movePhase += p.sprinting ? 3 : 2;
+        if (p.movePhase >= 6) { p.movePhase -= 6; stepping[i] = 1; anyStep = true; }
       }
 
-      const eatenIndices = new Set();
-      for (let i = 0; i < N; i++) {
-        const a = info[i]; if (!a) continue;
-        const p = a.p;
-        if (dead[i]) { killP(p, i, false); continue; }
-        p.body.unshift(a.head);
-        if (a.eating >= 0 && !eatenIndices.has(a.eating)) {
-          p.body.push({ ...p.body[p.body.length - 1] });
-          if (p.body.length > p.peakLen) p.peakLen = p.body.length;
-          eatenIndices.add(a.eating);
-        } else p.body.pop();
+      if (anyStep) {
+        const info = players.map((p, i) => {
+          if (!p.alive || !stepping[i]) return null;
+          const res = chooseMulti(engineIds[i], {
+            cols: c, rows: r, players, foods, obstacles, timeLeft: 999999, stepMs: baseDt,
+            bounds, shrinkSoon, shrinkDelta, shrinkLeft: canShrink() ? shrinkLeft : 0,
+            decaySoon, decayLeft: (dc && decayPhase === 'active') ? decayLeft : 0,
+            decayInterval: dc ? dc.interval : 0, decayAmount: dc ? dc.amount : 0, suddenDeath: sdStart >= 0, mode: 'survival',
+            sprintMinLen: SPRINT_MIN, sprintBurnSteps: SPRINT_BURN
+          }, i, null);
+          p.dir = res.dir;
+          p.aiSprint = !!res.sprint && p.body.length >= SPRINT_MIN;
+          p.sprinting = p.aiSprint;
+          latSum[i] += res.latencyMs; latCnt[i]++;
+          const head = { x: p.body[0].x + p.dir[0], y: p.body[0].y + p.dir[1] };
+          return { p, head, eating: foods.findIndex(f => f.x === head.x && f.y === head.y) };
+        });
+
+        const bodyAfter = i => {
+          if (!players[i].alive) return [];
+          const inf = info[i];
+          return (!inf || inf.eating >= 0) ? players[i].body : players[i].body.slice(0, -1);
+        };
+        const dead = new Array(N).fill(false);
+        for (let i = 0; i < N; i++) {
+          const a = info[i]; if (!a) continue;
+          const h = a.head;
+          if (!inLive(h.x, h.y)) { dead[i] = true; continue; }
+          if (a.p.invuln > 0) continue;
+          if (obsSet.has(h.x + ',' + h.y)) { dead[i] = true; continue; }
+          if (bodyAfter(i).some(pt => pt.x === h.x && pt.y === h.y)) { dead[i] = true; continue; }
+          for (let j = 0; j < N; j++) {
+            if (j === i || !players[j].alive || players[j].invuln > 0) continue;
+            if (bodyAfter(j).some(pt => pt.x === h.x && pt.y === h.y)) { dead[i] = true; break; }
+          }
+        }
+        for (let i = 0; i < N; i++) {
+          if (!info[i] || players[i].invuln > 0) continue;
+          for (let j = i + 1; j < N; j++) {
+            if (!info[j] || players[j].invuln > 0) continue;
+            if (info[i].head.x === info[j].head.x && info[i].head.y === info[j].head.y) dead[i] = dead[j] = true;
+          }
+        }
+
+        const eatenIndices = new Set();
+        for (let i = 0; i < N; i++) {
+          const a = info[i]; if (!a) continue;
+          const p = a.p;
+          if (dead[i]) { killP(p, i, false); continue; }
+          p.body.unshift(a.head);
+          if (a.eating >= 0 && !eatenIndices.has(a.eating)) {
+            p.body.push({ ...p.body[p.body.length - 1] });
+            if (p.body.length > p.peakLen) p.peakLen = p.body.length;
+            eatenIndices.add(a.eating);
+          } else p.body.pop();
+          if (p.sprinting && p.body.length >= SPRINT_MIN) {
+            p.sprintBurn++;
+            if (p.sprintBurn >= SPRINT_BURN) {
+              p.sprintBurn = 0;
+              if (p.body.length > SPRINT_MIN - 1) p.body.pop();
+              if (p.body.length < SPRINT_MIN) { p.sprinting = false; p.aiSprint = false; }
+            }
+          } else if (!p.sprinting) p.sprintBurn = 0;
+        }
+        if (eatenIndices.size) foods = foods.filter((_, idx) => !eatenIndices.has(idx));
+        if (!foods.length && sdStart < 0) spawnF();
       }
-      if (eatenIndices.size) foods = foods.filter((_, idx) => !eatenIndices.has(idx));
-      if (!foods.length && sdStart < 0) spawnF();
 
       // Global Decay pulse
       if (dc && decayPhase !== 'off') {
@@ -3564,6 +3728,7 @@
             p.body = Array.from({ length: p.nextLength }, () => ({ x: spot.x, y: spot.y }));
             p.dir = spot.x < c / 2 ? [1, 0] : [-1, 0];
             p.alive = true; p.invuln = 2000;
+            p.movePhase = 0; p.sprinting = false; p.aiSprint = false; p.sprintBurn = 0;
           }
         }
       }

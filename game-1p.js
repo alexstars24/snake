@@ -30,9 +30,13 @@
   const initialMargin = innerWidth < 600 ? 16 : 24;
   const rows = Math.max(18, Math.floor(Math.min(660,innerHeight-94)/cellLimit));
   const cols = Math.max(18, Math.floor(Math.min(1100,innerWidth-2*initialMargin)/cellLimit));
-  const directions = { ArrowUp:[0,-1], w:[0,-1], ArrowDown:[0,1], s:[0,1],
-    ArrowLeft:[-1,0], a:[-1,0], ArrowRight:[1,0], d:[1,0] };
-  const palette = { background:'#090909', board:'#0d0d0d', white:'#f2f0e9', yellow:'#f2d34f' };
+  const directions = { ArrowUp:[0,-1], w:[0,-1], KeyW:[0,-1], ArrowDown:[0,1], s:[0,1], KeyS:[0,1],
+    ArrowLeft:[-1,0], a:[-1,0], KeyA:[-1,0], ArrowRight:[1,0], d:[1,0], KeyD:[1,0] };
+  const palette = { background:'#090909', board:'#0d0d0d', white:'#f2f0e9', yellow:'#f2d34f', orange:'#d97757' };
+  const SPRINT_MULT = 1.5, SPRINT_MIN_LEN = 4, SPRINT_BURN_STEPS = 8;
+  const SPRINT_CODES = new Set(['ShiftLeft', 'ShiftRight', 'AltRight']);
+  const sprintKeys = new Set();
+  let touchSprint = false, ai1PSprint = false, sprintBurn = 0, sprintingNow = false;
   let geometry = { x:0, y:0, cell:1, width:1, height:1 };
   let snake, direction, turns, food, obstacles, state;
   let prevTail = null, moved = false; // render-only: tail cell before the last step, and whether any step has run
@@ -128,6 +132,21 @@
     return Math.min(level.maxSpeed,level.initialSpeed+speedAtLength(snake.length)-baseSpeed);
   }
   const speedInterval = () => 1000/movementSpeed();
+  function wantsSprint() {
+    if (!snake || snake.length < SPRINT_MIN_LEN || state !== 'running') return false;
+    return ai1P ? ai1PSprint : (sprintKeys.size > 0 || touchSprint);
+  }
+  const effectiveInterval = () => speedInterval() / (sprintingNow ? SPRINT_MULT : 1);
+  function syncSprintMode() {
+    const next = wantsSprint();
+    if (next !== sprintingNow) {
+      const prevInt = effectiveInterval();
+      const frac = prevInt > 0 ? Math.min(1, accumulator / prevInt) : 0;
+      sprintingNow = next;
+      accumulator = frac * effectiveInterval();
+    }
+  }
+  function clearSprintInputs() { sprintKeys.clear(); touchSprint = false; }
   const musicTempo = () => 88+64*(1-Math.exp(-(snake.length-1)/35));
 
   const audio = window.SnakeShared.createAudioEngine({
@@ -219,6 +238,7 @@
     timeRemaining = timedDuration;
     reviveElapsed=0; revivePlan=null; deathParticles=[]; reviveFlash=0; pausedPhase='running';
     aiAssisted = ai1P; lastAI1P = null; window.snakeLabState.telemetry1P = null;
+    ai1PSprint = false; sprintBurn = 0; sprintingNow = false; clearSprintInputs();
     food = { x:Math.min(cols-3,headX+9), y:headY };
     updateLength(); updateTimer(); renderAI1P(); setState(start ? 'running' : 'ready');
   }
@@ -334,6 +354,7 @@
   }
   function finishRevival() {
     snake=revivePlan.body; direction=revivePlan.direction; turns=[]; accumulator=0; moved=false; prevTail={ ...snake[snake.length-1] };
+    ai1PSprint=false; sprintBurn=0; sprintingNow=false; clearSprintInputs();
     if (!food || snake.some(cell => sameCell(cell,food))) food=chooseFood();
     revivePlan=null; deathParticles=[]; reviveFlash=reducedMotion ? 0 : 450;
     updateLength(); setState('running'); audio.revive();
@@ -346,11 +367,12 @@
         difficulty, timedMode, timeRemaining
       }, { overlay: window.snakeLabState.overlay.enabled });
       direction = res.dir;
+      ai1PSprint = !!res.sprint && snake.length >= SPRINT_MIN_LEN;
       turns = [];
       lastAI1P = res;
       window.snakeLabState.telemetry1P = {
         solver: difficulty === 0 ? 'Hamiltonian Shortcuts' : 'Time-Aware Tail-Safe',
-        intent: res.intent,
+        intent: ai1PSprint ? (res.intent + ' · Sprint') : res.intent,
         safeCount: res.debug ? res.debug.safeCount : 0,
         latencyMs: res.latencyMs,
         length: snake.length,
@@ -380,6 +402,20 @@
       food = chooseFood();
       prevTail = { ...snake[snake.length-1] };
     } else prevTail = snake.pop();
+    if (sprintingNow && snake.length >= SPRINT_MIN_LEN) {
+      sprintBurn++;
+      if (sprintBurn >= SPRINT_BURN_STEPS) {
+        sprintBurn = 0;
+        if (snake.length > SPRINT_MIN_LEN - 1) {
+          snake.pop();
+          prevTail = { ...snake[snake.length - 1] };
+          updateLength();
+        }
+      }
+    } else if (!sprintingNow) {
+      sprintBurn = 0;
+    }
+    syncSprintMode();
   }
   let gridCache = null, rafId = 0;
   function resize() {
@@ -424,8 +460,8 @@
     }
     // Logical state advances in whole cells; slide each segment from its previous cell to its current one.
     const sliding = moved && (state==='running' || (state==='paused' && pausedPhase==='running'));
-    const t = sliding ? Math.min(1,accumulator/speedInterval()) : 1;
-    ctx.globalAlpha = reviving ? (reducedMotion ? 0 : Math.max(0,1-reviveElapsed/500)) :
+    const t = sliding ? Math.min(1,accumulator/effectiveInterval()) : 1;
+    const baseAlpha = reviving ? (reducedMotion ? 0 : Math.max(0,1-reviveElapsed/500)) :
       dim*(reviveFlash ? Math.max(.25,1-reviveFlash/450) : 1);
     // The body is one continuous line through the cell centres; only its two ends are trimmed to the sliding position (zero-allocation trace).
     const n=snake.length, u0=1-t, u1=n-t;
@@ -435,14 +471,25 @@
     const k1=Math.floor(u1), f1=u1-k1, a1=ptAt(k1), b1=ptAt(Math.min(k1+1,n));
     const tpx=g.x+(a1.x+(b1.x-a1.x)*f1+.5)*cell, tpy=g.y+(a1.y+(b1.y-a1.y)*f1+.5)*cell;
     const size=Math.max(1,cell-2*inset);
-    ctx.strokeStyle=palette.white; ctx.lineWidth=size; ctx.lineJoin='round'; ctx.lineCap='round';
-    ctx.beginPath(); ctx.moveTo(hpx,hpy);
-    for (let k=k0+1;k<u1;k++) {
-      const p = ptAt(k);
-      ctx.lineTo(g.x+(p.x+.5)*cell, g.y+(p.y+.5)*cell);
+    const trace1P = () => {
+      ctx.beginPath(); ctx.moveTo(hpx,hpy);
+      for (let k=k0+1;k<u1;k++) {
+        const p = ptAt(k);
+        ctx.lineTo(g.x+(p.x+.5)*cell, g.y+(p.y+.5)*cell);
+      }
+      ctx.lineTo(tpx,tpy);
+      ctx.stroke();
+    };
+    ctx.lineJoin='round'; ctx.lineCap='round';
+    if (sprintingNow && sliding) {
+      ctx.globalAlpha = baseAlpha * .24;
+      ctx.strokeStyle = palette.orange;
+      ctx.lineWidth = size + Math.max(3, cell * .26);
+      trace1P();
     }
-    ctx.lineTo(tpx,tpy);
-    ctx.stroke();
+    ctx.globalAlpha = baseAlpha;
+    ctx.strokeStyle=palette.white; ctx.lineWidth=size;
+    trace1P();
     ctx.fillStyle=palette.white; ctx.beginPath(); ctx.roundRect(hpx-size/2,hpy-size/2,size,size,size*.42); ctx.fill();
     ctx.fillStyle=palette.board;
     const eye=Math.max(1.5,cell*.075), along=cell*.20, across=cell*.19;
@@ -450,6 +497,17 @@
       const ex=hpx+direction[0]*along+direction[1]*across*sign-eye/2;
       const ey=hpy+direction[1]*along+direction[0]*across*sign-eye/2;
       ctx.fillRect(ex,ey,eye,eye);
+    }
+    if (sprintingNow && sliding) {
+      ctx.globalAlpha = baseAlpha * .82;
+      ctx.strokeStyle = palette.orange;
+      ctx.lineWidth = Math.max(1.3, cell * .09);
+      const backX = hpx - direction[0] * cell * .52, backY = hpy - direction[1] * cell * .52;
+      const perpX = -direction[1] * cell * .28, perpY = direction[0] * cell * .28;
+      const tipX = backX + direction[0] * cell * .20, tipY = backY + direction[1] * cell * .20;
+      ctx.beginPath();
+      ctx.moveTo(backX + perpX, backY + perpY); ctx.lineTo(tipX, tipY); ctx.lineTo(backX - perpX, backY - perpY);
+      ctx.stroke();
     }
     if (reviving) {
       const progress=Math.min(1,reviveElapsed/700);
@@ -541,10 +599,10 @@
       }
       if (state === 'running') {
         reviveFlash=Math.max(0,reviveFlash-simDelta);
-        gameTime+=simDelta; advanceObstacles(); accumulator+=simDelta;
-        let stepBudget = mult > 1 ? Math.min(mult * 2, 24) : 4;
-        while (accumulator >= speedInterval() && state === 'running' && stepBudget-- > 0) {
-          accumulator-=speedInterval(); step();
+        gameTime+=simDelta; advanceObstacles(); syncSprintMode(); accumulator+=simDelta;
+        let stepBudget = mult > 1 ? Math.min(mult * 3, 30) : 6;
+        while (accumulator >= effectiveInterval() && state === 'running' && stepBudget-- > 0) {
+          accumulator-=effectiveInterval(); step();
         }
         if (stepBudget <= 0) accumulator = 0;
       }
@@ -655,6 +713,7 @@
   settings.addEventListener('cancel',() => { resumeAfterSettings=false; });
   settingRows.forEach((row,index) => row.addEventListener('click',() => { selectSetting(index); changeSetting(1); }));
   function autoPause() {
+    clearSprintInputs();
     if (!isActive()) return;
     if (difficultyDragging) finishDifficultyDrag();
     resumeAfterSettings=false; resumeAfterHelp=false;
@@ -669,7 +728,14 @@
     } catch (_) {}
   }
   document.addEventListener('keydown',event => {
-    if (!isActive() || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!isActive() || event.metaKey || event.ctrlKey) return;
+    if (SPRINT_CODES.has(event.code) && !settings.open && !help.open) {
+      if (event.target && event.target.closest && event.target.closest('#ai-lab') && /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
+      if (event.code === 'AltRight') event.preventDefault();
+      sprintKeys.add(event.code);
+      return;
+    }
+    if (event.altKey && !sprintKeys.has('AltRight')) return;
     if (event.key === 'Escape' && !settings.open && !help.open && !document.getElementById('ai-lab').hidden) {
       window.snakeLabState.closeLab(); return;
     }
@@ -686,7 +752,8 @@
         return;
       }
     }
-    const known=Object.prototype.hasOwnProperty.call(directions,key) || [' ','r','f','Tab','m','-','_','+','=','?','v','l'].includes(key);
+    const dirVec = directions[event.code] || directions[key];
+    const known=!!dirVec || [' ','r','f','Tab','m','-','_','+','=','?','v','l'].includes(key);
     if (!known && !((settings.open || help.open) && ['Enter','Escape'].includes(key))) return;
     event.preventDefault();
     if (key==='v') { if (!event.repeat) window.snakeLabState.toggleOverlay(); return; }
@@ -725,24 +792,29 @@
       else if (key==='Escape') closeSettings();
       return;
     }
-    if (Object.prototype.hasOwnProperty.call(directions,key)) {
+    if (dirVec) {
       if (document.activeElement === difficultySlider) difficultySlider.blur();
       if (state==='ready') { audio.unlock(); setState('running'); }
-      if (state==='running' && !ai1P && !event.repeat) queueDirection(directions[key]);
+      if (state==='running' && !ai1P && !event.repeat) queueDirection(dirVec);
     }
   },true);
 
-  // Touch swipe controls (1P): continuous swipe steering + tap to start/resume
+  document.addEventListener('keyup', event => {
+    if (SPRINT_CODES.has(event.code)) sprintKeys.delete(event.code);
+  }, true);
+
+  // Touch swipe controls (1P): continuous swipe steering + 2nd-finger hold to sprint + tap to start/resume
   {
     let tx = 0, ty = 0, swiped = false, lastDir = '', tracking = false;
     const SWIPE_PX = 22;
     canvas.addEventListener('touchstart', e => {
-      if (!isActive() || settings.open || help.open || e.touches.length !== 1) { tracking = false; return; }
+      if (!isActive() || settings.open || help.open) { tracking = false; touchSprint = false; return; }
+      if (e.touches.length >= 2) { touchSprint = true; return; }
       const t = e.touches[0];
       tx = t.clientX; ty = t.clientY; swiped = false; lastDir = ''; tracking = true;
     }, { passive: true });
     canvas.addEventListener('touchmove', e => {
-      if (!tracking || !isActive() || e.touches.length !== 1) return;
+      if (!tracking || !isActive() || e.touches.length < 1) return;
       e.preventDefault();
       const t = e.touches[0];
       const dx = t.clientX - tx, dy = t.clientY - ty;
@@ -755,7 +827,8 @@
       if (state === 'running' && !ai1P) queueDirection(directions[dirKey]);
     }, { passive: false });
     canvas.addEventListener('touchend', e => {
-      if (!tracking || !isActive()) return;
+      if (e.touches.length < 2) touchSprint = false;
+      if (!tracking || !isActive() || e.touches.length > 0) return;
       tracking = false;
       if (!swiped) {
         audio.unlock();
@@ -763,7 +836,7 @@
         else if (state === 'paused' && canPause()) setState(pausedPhase);
       }
     }, { passive: true });
-    canvas.addEventListener('touchcancel', () => { tracking = false; }, { passive: true });
+    canvas.addEventListener('touchcancel', () => { tracking = false; touchSprint = false; }, { passive: true });
   }
   window.addEventListener('blur',autoPause);
   document.addEventListener('visibilitychange',() => { if (document.hidden) autoPause(); else audio.sync(); });
@@ -798,7 +871,7 @@
   (window.snakeModes = window.snakeModes || {})[1] = {
     canLeave: canChangeMode,
     activate() { reloadPreferences(); switchLocked = null; renderDifficulty(); resize(); startLoop(); },
-    deactivate() { stopLoop(); audio.sync(); }
+    deactivate() { clearSprintInputs(); stopLoop(); audio.sync(); }
   };
   reset(false); renderSettings(); renderDifficulty(); resize();
 })();
