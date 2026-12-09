@@ -47,10 +47,10 @@
   const AI_TIERS = ['easy', 'medium', 'hard', 'optimal'];
   const TIER_LABEL = { easy:'Novice', medium:'Skilled', hard:'Master', optimal:'Optimal' };
   const TIER_TIP = {
-    easy:    'Novice · Casual human beginner (~200–300 ms fluctuating lag, wide focus swings, smooth L-path BFS with variable turn overshoot & 5–11 cell check).',
-    medium:  'Skilled · Solid human player (~100 ms lag with moderate focus swings, eyeballs opponent food races, smooth L-path BFS & 12–21 cell safety).',
-    hard:    'Master · Sharp competitive player (0 ms reflex with subtle tempo swings, exact Voronoi + 2-food clusters, cut-off blocking & tail-safe flood-fill).',
-    optimal: 'Optimal · Pure optimal Apex engine (zero delay, zero variance: exact release grids, tail-safe/split guard, 3-food Bellman tours, starvation denial, 5-ply Alpha-Beta, opponent squeezing & winning sacrifice trades).'
+    easy:    'Novice · Casual human beginner (~200–300 ms fluctuating lag, wide focus swings, smooth L-path BFS with variable turn overshoot & 4–9 cell check).',
+    medium:  'Skilled · Solid human player (~100–200 ms lag with moderate focus swings, eyeballs opponent food races, smooth L-path BFS & 12–20 cell safety).',
+    hard:    'Master · Sharp competitive player (0 ms reflex with subtle tempo swings, exact Voronoi + 2-food clusters, cut-off blocking, tail-safe flood-fill & contested sprints).',
+    optimal: 'Optimal · Pure optimal Apex engine (zero delay, zero variance: exact release grids, expiring-border food snatching, border-pin/chokepoint traps, 3-food horizon-exact Bellman tours, starvation denial, 5-ply Alpha-Beta & winning sacrifice trades).'
   };
   const CONFIG_STORAGE = 'snake-multi-config-v1';
   const START_SPEED = 10, MAX_SPEED = 14;
@@ -953,7 +953,7 @@
     const N = players.length;
     const bounds = liveBounds();
     const shrinkSoon = isShrinkWarning();
-    const shrinkDelta = shrinkSoon ? nextShrinkDelta() : null;
+    const shrinkDelta = canShrinkMore() ? nextShrinkDelta() : null;
     const dp = currentDecayCfg();
     const decaySoon = !!(dp && decayPhase === 'active' && decayLeft <= Math.min(3500, dp.interval * 0.65));
     const decayInterval = dp ? dp.interval : 0;

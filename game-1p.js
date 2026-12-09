@@ -364,7 +364,7 @@
       aiAssisted = true;
       const res = window.SnakeAI.choose1P({
         cols, rows, snake, direction, food, obstacles,
-        difficulty, timedMode, timeRemaining
+        difficulty, timedMode, timeRemaining, stepMs: speedInterval()
       }, { overlay: window.snakeLabState.overlay.enabled });
       direction = res.dir;
       ai1PSprint = !!res.sprint && snake.length >= SPRINT_MIN_LEN;

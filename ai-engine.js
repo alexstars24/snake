@@ -3,10 +3,10 @@
 
   const MULTI_ENGINES = [
     { id: 'human',   name: 'Human',   desc: 'Manual keyboard or controller input' },
-    { id: 'easy',    name: 'Novice',  desc: 'Casual beginner (~200–300ms fluctuating lag, wide focus swings, smooth L-path BFS with variable turn overshoot & 5–11 cell check)' },
-    { id: 'medium',  name: 'Skilled', desc: 'Solid human player (~100ms lag with moderate focus swings, eyeballs opponent food races, smooth L-path BFS & 12–21 cell safety)' },
-    { id: 'hard',    name: 'Master',  desc: 'Sharp competitive player (0ms reflex with subtle tempo swings, exact Voronoi + 2-food clusters, cut-off blocking & tail-safe flood-fill)' },
-    { id: 'optimal', name: 'Optimal', desc: 'Pure optimal Apex engine (zero delay, zero variance: exact release grids, tail-safe/split guard, 3-food Bellman tours, starvation denial, 5-ply Alpha-Beta, opponent squeezing & winning sacrifice trades)' }
+    { id: 'easy',    name: 'Novice',  desc: 'Casual beginner (~200–300ms fluctuating lag, wide focus swings, smooth L-path BFS with variable turn overshoot & 4–9 cell check)' },
+    { id: 'medium',  name: 'Skilled', desc: 'Solid human player (~100–200ms lag with moderate focus swings, eyeballs opponent food races, smooth L-path BFS & 12–20 cell safety)' },
+    { id: 'hard',    name: 'Master',  desc: 'Sharp competitive player (0ms reflex with subtle tempo swings, exact Voronoi + 2-food clusters, cut-off blocking, tail-safe flood-fill & contested sprints)' },
+    { id: 'optimal', name: 'Optimal', desc: 'Pure optimal Apex engine (zero delay, zero variance: exact release grids, expiring-border snatching, border-pin/chokepoint traps, horizon-exact 3-food Bellman tours, starvation denial, 5-ply Alpha-Beta & winning sacrifice trades)' }
   ];
 
   const ORTHO = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -706,12 +706,14 @@
   }
 
   function choose1PObstacles(state, opts) {
-    const { cols, rows, snake, direction, food, obstacles, difficulty, timedMode, timeRemaining } = state;
+    const { cols, rows, snake, direction, food, obstacles, difficulty, timedMode, timeRemaining, stepMs } = state;
     const hx = snake[0].x, hy = snake[0].y;
     const relTime = build1PReleaseTime(cols, rows, snake, obstacles);
     const lethalNow = build1PLethal(cols, rows, snake, obstacles, false);
     const obsGrid = build1PLethal(cols, rows, [], obstacles, true);
-    const urgentTimed = difficulty === timedMode && typeof timeRemaining === 'number' && timeRemaining < 5500;
+    const baseStepMs = stepMs || (1000 / 13);
+    const isTimed1P = difficulty === timedMode && typeof timeRemaining === 'number';
+    const remTicks1P = isTimed1P ? Math.ceil(timeRemaining / baseStepMs) + 2 : 999999;
 
     let bestSafePath = null;
     let bestSafeScore = -1e9;
@@ -719,17 +721,11 @@
     if (food) {
       const directPath = bfsPath(cols, rows, hx, hy, [food], lethalNow, relTime);
       if (directPath && directPath.length) {
-        if (urgentTimed) {
-          return {
-            dir: [directPath[0].x - hx, directPath[0].y - hy],
-            intent: 'Timed sprint',
-            debug: { head: snake[0], path: directPath, safeCount: directPath.length }
-          };
-        }
         const sim = simulate1PPathEat(snake, directPath);
         const check = verify1PTailSafe(cols, rows, sim, obstacles);
         const openSafe = check.freeArea >= Math.max(sim.length * 1.45 + 16, 48);
-        if ((check.canReachTail && check.freeArea >= 4) || openSafe) {
+        const survivesClock = isTimed1P && timeRemaining < 6500 && check.freeArea >= Math.max(1, remTicks1P - directPath.length);
+        if ((check.canReachTail && check.freeArea >= 4) || openSafe || survivesClock) {
           bestSafePath = directPath;
           bestSafeScore = 10000 - directPath.length * 10 + (check.canReachTail ? 500 : 0) + check.freeArea;
         }
@@ -759,7 +755,8 @@
           }
           const check = verify1PTailSafe(cols, rows, simAfter, obstacles);
           const openSafe = check.freeArea >= Math.max(simAfter.length * 1.45 + 16, 48);
-          if ((check.canReachTail && check.freeArea >= 4) || openSafe) {
+          const survivesClock = isTimed1P && timeRemaining < 6500 && check.freeArea >= Math.max(1, remTicks1P - fullPath.length);
+          if ((check.canReachTail && check.freeArea >= 4) || openSafe || survivesClock) {
             const sc = 10000 - fullPath.length * 10 + (check.canReachTail ? 500 : 0) + check.freeArea * 0.5;
             if (sc > bestSafeScore) { bestSafeScore = sc; bestSafePath = fullPath; }
           }
@@ -773,14 +770,13 @@
       // Exact 1P Timed sprint theorem: saving 1/3 tick/cell on uncontested apples earns ~0.013 len vs -0.125 burn cost.
       // Sprint in 1P Timed ONLY for a final-0:00 buzzer steal (walking misses 0:00 while 1.5x eats +2 before 0:00, D <= 14).
       const dP = bestSafePath.length;
-      const baseStepMs = 1000 / 13;
-      const buzzerSprint = typeof timeRemaining === 'number' && timeRemaining <= 15000 && dP >= 2 && dP <= 14 &&
+      const buzzerSprint = isTimed1P && timeRemaining <= 15000 && dP >= 2 && dP <= 14 &&
         (dP * baseStepMs > timeRemaining - 120) && ((dP / 1.5) * baseStepMs < timeRemaining - 80);
-      const sprint1P = !!(difficulty === timedMode && snake.length >= 6 && buzzerSprint);
+      const sprint1P = !!(isTimed1P && snake.length >= 6 && buzzerSprint);
       return {
         dir: [first.x - hx, first.y - hy],
         sprint: sprint1P,
-        intent: 'Verified food',
+        intent: buzzerSprint ? 'Buzzer sprint' : 'Verified food',
         debug: { head: snake[0], path: bestSafePath, reachable: vis, safeCount: bestSafePath.length }
       };
     }
@@ -888,8 +884,8 @@
   // Lower skill tiers fluctuate more widely (bigger hot streaks and slumps); Optimal never calls this.
   function updateHumanForm(mem, tier) {
     let spread = 1.0, minSpan = 20, maxSpan = 42;
-    if (tier === 'medium') { spread = 0.68; minSpan = 28; maxSpan = 56; }
-    else if (tier === 'hard') { spread = 0.42; minSpan = 40; maxSpan = 72; }
+    if (tier === 'medium') { spread = 0.65; minSpan = 28; maxSpan = 56; }
+    else if (tier === 'hard') { spread = 0.34; minSpan = 44; maxSpan = 76; }
     if (mem.formTier !== tier) {
       mem.formTier = tier;
       mem.baseForm = (Math.random() - Math.random()) * spread;
@@ -966,10 +962,10 @@
     const perceived = buildDelayedLethal(cols, rows, players, meIdx, delayTicks, mem, obstacles, bounds);
     blockReverseCell(perceived, cols, rows, me);
     const hx = me.body[0].x, hy = me.body[0].y;
-    const minSpace = Math.min(me.body.length, Math.max(4, Math.round(8 + form * 3)));
-    const randomTargetProb = Math.max(0.12, Math.min(0.46, 0.28 - form * 0.15));
-    const overshootProb = Math.max(0.14, Math.min(0.56, 0.36 - form * 0.20));
-    const missWarn = form < -0.45 && Math.random() < 0.25;
+    const minSpace = Math.min(me.body.length, Math.max(4, Math.round(7 + form * 2.5)));
+    const randomTargetProb = Math.max(0.16, Math.min(0.50, 0.32 - form * 0.16));
+    const overshootProb = Math.max(0.20, Math.min(0.60, 0.40 - form * 0.20));
+    const missWarn = form < -0.35 && Math.random() < 0.30;
 
     // Casual beginner target lock: picks an obvious apple (more distracted when off-form) and stays focused on it
     if (!mem.target || !foods.some(f => f.x === mem.target.x && f.y === mem.target.y)) {
@@ -1071,23 +1067,27 @@
     return d;
   }
 
-  // Time-scaled, heading-aware penalty for stepping onto a collapsing shrink warning strip (strictly overrides food before collapse!).
-  function shrinkEdgePenalty(x, y, bm, sd, shrinkSoon, shrinkTicks, deathCost, dir) {
-    if (!shrinkSoon) return 0;
+  // Exact time-to-exit penalty for stepping onto a collapsing shrink warning strip:
+  // Allows Optimal to safely snatch expiring border apples when plenty of exit slack remains,
+  // while strictly blocking moves that risk being trapped or pinned when the wall closes.
+  function shrinkEdgePenalty(x, y, bm, sd, shrinkActive, shrinkTicks, deathCost, dir, oppPinRisk) {
+    if (!shrinkActive || !sd || shrinkTicks > 60) return 0;
     const depth = warnEdgeDepth(x, y, bm, sd);
     if (depth <= 0) return 0;
     // Account for non-reversibility: facing outward toward the collapsing wall adds +2 ticks to turn around!
     let extra = 0;
     if (dir) {
-      const dx = sd ? sd.dx : 1, dy = sd ? sd.dy : 1;
+      const dx = sd.dx || 0, dy = sd.dy || 0;
       const outX = dx > 0 && ((x < bm.minX + dx && dir[0] < 0) || (x > bm.maxX - dx && dir[0] > 0));
       const outY = dy > 0 && ((y < bm.minY + dy && dir[1] < 0) || (y > bm.maxY - dy && dir[1] > 0));
       if (outX || outY) extra = 2;
     }
     const needed = depth + extra;
-    if (shrinkTicks <= needed + 5) return deathCost * 0.96 + needed * 1400;
-    if (shrinkTicks <= 18) return Math.max(14000, deathCost * 0.56) + needed * 900;
-    return 5200 + needed * 600;
+    const slack = shrinkTicks - needed;
+    if (slack <= 2) return deathCost * 0.96 + needed * 1400;
+    if (slack <= 5) return Math.max(12000, deathCost * 0.56) + needed * 850 + (oppPinRisk ? 3200 : 0);
+    if (slack <= 8) return (oppPinRisk ? 4800 : 1400) + needed * 300;
+    return oppPinRisk ? 850 : 0;
   }
 
   // Exact Survival crash-life count under floor(L/2) halving (<2 = out): 2-3 -> 1, 4-7 -> 2, 8-15 -> 3, 16-31 -> 4, 32+ -> 5.
@@ -1138,9 +1138,12 @@
     const keyRival = !isFFA || !!(modeCtx && modeCtx.oppIsKeyRival);
     const tLeft = typeof timeLeft === 'number' ? timeLeft : 999999;
 
-    // Final-3s Respawn-Lock Checkmate (1v1): crashing locks both snakes out until 0:00 — guarantees victory if ahead post-crash!
-    if (!isFFA && tLeft <= 2900 && (me.body.length - myLoss) > (opp.body.length - oppLoss)) {
-      return { val: killReward * 1.35, killLine: true };
+    // Final-3s Respawn-Lock Checkmate (1v1 or FFA): crashing locks both out until 0:00 — guaranteed victory if post-crash length beats ALL rivals!
+    const postMy = me.body.length - myLoss;
+    const postOpp = opp.body.length - oppLoss;
+    const bestOtherOpp = modeCtx && typeof modeCtx.bestOtherOppLen === 'number' ? modeCtx.bestOtherOppLen : 0;
+    if (tLeft <= 2900 && postMy > postOpp && (!isFFA || postMy > bestOtherOpp + 2)) {
+      return { val: killReward * 1.38, killLine: true };
     }
     // Leading comfortably late: never risk throwing the lead away
     if (tLeft <= 15000 && leadMargin >= 4) {
@@ -1149,9 +1152,9 @@
     // Trailing against a MUCH longer key rival (netSwing >= 4, e.g. leader 50 loses 10 vs our 30 loses 6):
     // deliberate sacrifice trade swings relative score cleanly in our favor!
     if (keyRival && leadMargin <= -2 && netSwing >= 4 && (!isFFA || tLeft <= 25000)) {
-      const urg = tLeft <= 15000 ? 1.5 : 1.0;
-      const oppCost = isFFA ? 3200 : 1800;
-      const val = (netSwing * 1650 - oppCost) * urg;
+      const urg = tLeft <= 15000 ? 1.55 : 1.05;
+      const oppCost = isFFA ? 3000 : 1600;
+      const val = (netSwing * 1700 - oppCost) * urg;
       return { val, killLine: val > 1800 };
     }
     if (!isFFA) {
@@ -1163,52 +1166,57 @@
 
   // Length-as-Life Survival food utility:
   // Crash halves length (floor(L/2); <2 = eliminated), so 2-3 is 1-hit lethal, 4-7 = 2 lives, 8-15 = 3 lives, 16-31 = 4 lives.
-  // Rewards crossing power-of-2 crash-life thresholds (4, 8, 16) and exact Decay survival urgency.
+  // Rewards crossing & protecting power-of-2 crash-life thresholds (4, 8, 16) and exact Decay survival/attrition urgency.
   function evalSurvivalFoodProfile(len, liveArea, decayInterval, decayAmount, decaySoon, suddenDeath, oppMinLen, oppMaxLen, decayTicks) {
     const hasDecay = decayInterval > 0;
     const drain15 = hasDecay ? (15000 / decayInterval) * (decayAmount || 1) : 0;
     const targetLen = liveArea > 320
-      ? Math.min(22, Math.max(16, Math.round(liveArea * 0.036 + drain15 * 0.55)))
-      : Math.max(12, Math.min(16, Math.round(liveArea * 0.11 + drain15 * 0.35)));
+      ? Math.min(24, Math.max(16, Math.round(liveArea * 0.038 + drain15 * 0.55)))
+      : Math.max(13, Math.min(18, Math.round(liveArea * 0.12 + drain15 * 0.38)));
     // Length 2-3 is 1-hit lethal (any crash or decay at 2 eliminates immediately)
     if (len <= 3) {
-      const imminentStarve = len <= 2 && decayTicks > 0 && decayTicks <= 28;
-      return { safeLen: targetLen, foodScale: imminentStarve ? 5.5 : ((decaySoon || len <= 2) ? 3.8 : 2.6), eatBonus: 0, avoidFood: false, urgent: true };
+      const imminentStarve = len <= 2 && decayTicks > 0 && decayTicks <= 30;
+      return { safeLen: targetLen, foodScale: imminentStarve ? 5.6 : ((decaySoon || len <= 2) ? 3.9 : 2.7), eatBonus: 0, avoidFood: false, urgent: true };
     }
-    // Length 4-7 has 2 crash lives -> strongly push across the 8-length (3-life) threshold!
+    // Length 4-7 has 2 crash lives -> guard the 4->3 life cliff and push across the 8-length (3-life) threshold!
     if (len <= 7) {
-      const milestoneBoost = len >= 6 ? 0.38 : 0;
-      return { safeLen: targetLen, foodScale: ((decaySoon && hasDecay) ? 2.1 : 1.65) + milestoneBoost, eatBonus: 0, avoidFood: false, urgent: !!(decaySoon && len <= 4) };
+      const cliff4 = hasDecay && len === 4 && decayTicks > 0 && decayTicks <= 34;
+      const milestoneBoost = len >= 6 ? 0.42 : (cliff4 ? 0.55 : 0);
+      return { safeLen: targetLen, foodScale: ((decaySoon && hasDecay) ? 2.15 : 1.68) + milestoneBoost, eatBonus: 0, avoidFood: false, urgent: !!(cliff4 || (decaySoon && len <= 4)) };
     }
-    // In Final 10x10 zone, T_decay < T_food: keep contesting & denying the sole food unless both oversized AND far ahead
+    // In Final 10x10 zone, T_decay < T_food: keep contesting & starving rivals unless hugely oversized AND far ahead
     if (suddenDeath) {
-      if (len >= 22 && (!oppMaxLen || len >= oppMaxLen + 8)) {
+      if (len >= 28 && (!oppMaxLen || len >= oppMaxLen + 10)) {
         return { safeLen: targetLen, foodScale: 0, eatBonus: -2200, avoidFood: true, urgent: false };
       }
       const oppFragile = oppMinLen > 0 && oppMinLen <= 6;
-      const behindOpp = oppMaxLen > 0 && len <= oppMaxLen + 4;
-      const scale = (oppFragile || behindOpp) ? 1.42 : (len < 18 ? 1.18 : 0.95);
+      const behindOpp = oppMaxLen > 0 && len <= oppMaxLen + 6;
+      const scale = (oppFragile || behindOpp) ? 1.50 : (len < 20 ? 1.24 : 0.95);
       return { safeLen: targetLen, foodScale: scale, eatBonus: 0, avoidFood: false, urgent: false };
     }
     if (len < targetLen) {
       const frac = 1 - (len - 7) / Math.max(6, targetLen - 6);
-      const milestoneBoost = (len === 14 || len === 15) ? 0.25 : 0;
-      return { safeLen: targetLen, foodScale: Math.max(0.85, 1.35 * frac + milestoneBoost), eatBonus: 0, avoidFood: false, urgent: false };
+      const cliff8 = hasDecay && len === 8 && decayTicks > 0 && decayTicks <= 34;
+      const milestoneBoost = (len === 14 || len === 15) ? 0.28 : (cliff8 ? 0.35 : 0);
+      return { safeLen: targetLen, foodScale: Math.max(0.88, 1.38 * frac + milestoneBoost), eatBonus: 0, avoidFood: false, urgent: false };
     }
-    // Never refuse food if an opponent is on the brink of starving to Decay — steal their lifeline food to eliminate them!
-    const oppStarving = oppMinLen > 0 && oppMinLen <= 3 && (decaySoon || suddenDeath || (decayTicks > 0 && decayTicks <= 38));
+    // Never refuse food if an opponent is fragile/starving under active Decay — steal their lifeline food to eliminate them!
+    const oppStarving = oppMinLen > 0 && (
+      (oppMinLen <= 3 && (decaySoon || suddenDeath || (decayTicks > 0 && decayTicks <= 42))) ||
+      (oppMinLen <= 5 && hasDecay && decayInterval <= 7500)
+    );
     if (oppStarving && len < 30) {
-      return { safeLen: targetLen, foodScale: oppMinLen <= 2 ? 1.55 : 1.15, eatBonus: 0, avoidFood: false, urgent: false };
+      return { safeLen: targetLen, foodScale: oppMinLen <= 2 ? 1.65 : (oppMinLen <= 3 ? 1.25 : 0.95), eatBonus: 0, avoidFood: false, urgent: false };
     }
     // Only actively avoid food when both oversized for the live arena AND comfortably ahead of every opponent
-    const maxComfort = Math.min(26, Math.max(16, Math.round(liveArea * 0.14)));
-    const safelyAhead = !oppMaxLen || len >= oppMaxLen + 6;
+    const maxComfort = Math.min(28, Math.max(17, Math.round(liveArea * 0.145)));
+    const safelyAhead = !oppMaxLen || len >= oppMaxLen + 7;
     if (len >= maxComfort && safelyAhead) {
       const excess = len - maxComfort + 2;
       const pen = -Math.min(3200, excess * (liveArea <= 160 ? 360 : 180));
       return { safeLen: targetLen, foodScale: 0, eatBonus: pen, avoidFood: true, urgent: false };
     }
-    return { safeLen: targetLen, foodScale: safelyAhead ? 0.50 : 0.95, eatBonus: 0, avoidFood: false, urgent: false };
+    return { safeLen: targetLen, foodScale: safelyAhead ? 0.52 : 0.96, eatBonus: 0, avoidFood: false, urgent: false };
   }
 
   // Skilled tier (solid regular human with moderate form swings):
@@ -1219,17 +1227,33 @@
     const me = players[meIdx];
     const mem = getAIMem(me);
     const form = updateHumanForm(mem, 'medium');
-    const delayTicks = form < -0.55 ? 2 : 1;
     const isSurvival = mode === 'survival';
+    const delayTicks = suddenDeath ? (form < 0.05 ? 1 : 0) : (form < -0.55 ? 2 : 1);
     const bm = getLiveBoundsMetrics(cols, rows, bounds);
     const perceived = buildDelayedLethal(cols, rows, players, meIdx, delayTicks, mem, obstacles, bounds);
     blockReverseCell(perceived, cols, rows, me);
     const hx = me.body[0].x, hy = me.body[0].y;
-    const minSpace = Math.min(me.body.length + 2, Math.max(10, Math.round((isSurvival ? 18 : 15) + form * 3)));
+    const myTailM = me.body[me.body.length - 1];
+    const tailIdxM = myTailM.y * cols + myTailM.x;
+    const minSpace = Math.min(me.body.length + 2, Math.max(8, Math.round((suddenDeath ? 11 : (isSurvival ? 16 : 15)) + form * 2.5)));
     const skipMargin = Math.max(2, Math.min(6, Math.round(4 - form * 2)));
     const urgentStarve = isSurvival && ((decaySoon && me.body.length <= 2) || me.body.length <= 3);
     const onWarnNow = !!(shrinkSoon && isWarningEdge(hx, hy, bm, shrinkDelta));
-    const bloatedSurvival = isSurvival && !suddenDeath && me.body.length >= 22 && bm.area <= 180;
+    let maxOppLenM = 0;
+    for (let i = 0; i < players.length; i++) {
+      if (i !== meIdx && players[i].alive && players[i].body.length > maxOppLenM) maxOppLenM = players[i].body.length;
+    }
+    const bloatedSurvival = isSurvival && !suddenDeath && me.body.length >= maxOppLenM + 6 && (me.body.length >= 28 || (me.body.length >= 22 && bm.area <= 200));
+    // Basic human glance at opponent's immediate forward square (absent when distracted/off-form)
+    const oppFront = new Set();
+    if (form > -0.35 && me.invuln <= 400) {
+      for (let i = 0; i < players.length; i++) {
+        if (i === meIdx || !players[i].alive || players[i].invuln > 400) continue;
+        const oh = players[i].body[0], od = players[i].dir;
+        const fx = oh.x + od[0], fy = oh.y + od[1];
+        if (!outOfBounds(fx, fy, cols, rows, bounds)) oppFront.add(fy * cols + fx);
+      }
+    }
 
     // Human-like food selection: skip apples that an opponent is visibly closer to (margin varies with focus),
     // and pick the nearest winnable apple (falling back to nearest overall only if all apples are farther).
@@ -1264,16 +1288,17 @@
         || bfsPath(cols, rows, hx, hy, foods, perceived, null, me.dir);
       if (path && path.length) {
         const first = path[0];
-        if (!(shrinkSoon && isWarningEdge(first.x, first.y, bm, shrinkDelta))) {
-          const ff = floodFill(cols, rows, first.x, first.y, perceived, minSpace + 6, -1, false, false);
-          if (ff.count >= (urgentStarve ? 3 : minSpace)) {
+        const fi0 = first.y * cols + first.x;
+        if (!(shrinkSoon && isWarningEdge(first.x, first.y, bm, shrinkDelta)) && (urgentStarve || !oppFront.has(fi0))) {
+          const ff = floodFill(cols, rows, first.x, first.y, perceived, minSpace + 6, isSurvival ? tailIdxM : -1, false, false);
+          if (ff.count >= (urgentStarve ? 3 : minSpace) || (isSurvival && ff.reachedTarget && ff.count >= 4)) {
             const moveDir = [first.x - hx, first.y - hy];
             const isStraight = moveDir[0] === me.dir[0] && moveDir[1] === me.dir[1];
-            // Natural human turn cadence (tighter when focused, slightly slower when off-form)
-            const cadence = Math.max(0.08, Math.min(0.36, (isSurvival ? 0.18 : 0.27) - form * 0.10));
+            // Natural human turn cadence (tighter when focused or inside the Final 10x10 arena)
+            const cadence = suddenDeath ? 0 : Math.max(0.10, Math.min(0.36, (isSurvival ? 0.16 : 0.25) - form * 0.10));
             if (!urgentStarve && !onWarnNow && !isStraight && path.length > 2 && Math.random() < cadence) {
               const sx = hx + me.dir[0], sy = hy + me.dir[1];
-              if (!outOfBounds(sx, sy, cols, rows, bounds) && !perceived[sy * cols + sx] && !(shrinkSoon && isWarningEdge(sx, sy, bm, shrinkDelta))) {
+              if (!outOfBounds(sx, sy, cols, rows, bounds) && !perceived[sy * cols + sx] && !oppFront.has(sy * cols + sx) && !(shrinkSoon && isWarningEdge(sx, sy, bm, shrinkDelta))) {
                 const sff = floodFill(cols, rows, sx, sy, perceived, minSpace + 4, -1, false, false);
                 if (sff.count >= minSpace) {
                   return { dir: me.dir, intent: 'Smart chase', debug: { head: me.body[0], path, safeCount: sff.count } };
@@ -1291,16 +1316,23 @@
     for (let i = 0; i < 3; i++) {
       const nx = hx + cands[i][0], ny = hy + cands[i][1];
       if (outOfBounds(nx, ny, cols, rows, bounds) || perceived[ny * cols + nx]) continue;
-      const ff = floodFill(cols, rows, nx, ny, perceived, Math.max(me.body.length + 10, 40), -1, false, false);
+      const ff = floodFill(cols, rows, nx, ny, perceived, Math.max(me.body.length + 10, 44), isSurvival ? tailIdxM : -1, false, false);
+      let onward = 0;
+      for (let k = 0; k < 4; k++) {
+        const ex = nx + ORTHO[k][0], ey = ny + ORTHO[k][1];
+        if ((ex === hx && ey === hy) || outOfBounds(ex, ey, cols, rows, bounds)) continue;
+        if (!perceived[ey * cols + ex]) onward++;
+      }
       const dFood = preferred ? manhattan(nx, ny, preferred.x, preferred.y) : 0;
       const dCenter = Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy);
       const ate = bloatedSurvival && foods.some(f => f.x === nx && f.y === ny);
       const warnPen = (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta)) ? 520 : 0;
+      const frontPen = (!urgentStarve && oppFront.has(ny * cols + nx)) ? 320 : 0;
       const straightTie = (cands[i][0] === me.dir[0] && cands[i][1] === me.dir[1]) ? 3 : 0;
-      const sc = ff.count * 20 + straightTie
+      const sc = ff.count * 20 + (ff.reachedTarget ? 320 : 0) + (onward === 0 ? -900 : 0) + straightTie
         - (bloatedSurvival ? (ate ? 300 : 0) + dCenter * 5 : dFood * (urgentStarve ? 14 : 4))
         - (onWarnNow ? dCenter * 18 : 0)
-        - warnPen;
+        - warnPen - frontPen;
       if (!best || sc > best.sc) best = { dir: cands[i], sc, count: ff.count, nx, ny };
     }
     if (!best) return { dir: me.dir, intent: 'Trapped', debug: { head: me.body[0] } };
@@ -1524,7 +1556,7 @@
         }
         const ate = foods.some(f => f.x === nx && f.y === ny);
         const dCenter = Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy);
-        const warnPen = shrinkEdgePenalty(nx, ny, bm, shrinkDelta, shrinkSoon, shrinkTicks || 10, 26000, cands[i]);
+        const warnPen = shrinkEdgePenalty(nx, ny, bm, shrinkDelta, !!(shrinkDelta && shrinkTicks < 999), shrinkTicks || 10, 26000, cands[i], false);
         const sc = (landingOk ? 12000 : 0) + (clearNow ? 1800 : 0) + (avoidFood ? (ate ? -700 : 0) - dCenter * 55 : ((ate ? 1800 : 0) - dFood * 40)) + openArea * 14 - warnPen;
         if (!best || sc > best.sc) best = { dir: cands[i], sc, nx, ny, openArea };
       }
@@ -1538,19 +1570,21 @@
       return null;
     }
 
-    // Early/mid shield (> 6 ticks): in Survival when already well-fed (or escaping closing rim), steer inward cleanly
+    // Early/mid shield (> 6 ticks): in Survival when already well-fed (or escaping imminent rim collapse), steer inward cleanly
     const sprintGrid = new Uint8Array(cols * rows);
     stampBounds(sprintGrid, cols, rows, bounds, 1);
     const revX = hx - me.dir[0], revY = hy - me.dir[1];
     if (revX >= 0 && revX < cols && revY >= 0 && revY < rows) sprintGrid[revY * cols + revX] = 1;
-    if (avoidFood || (shrinkSoon && isWarningEdge(hx, hy, bm, shrinkDelta))) {
+    const shrinkActive = !!(shrinkDelta && shrinkTicks < 999);
+    const curWarnD = shrinkActive ? warnEdgeDepth(hx, hy, bm, shrinkDelta) : 0;
+    if (avoidFood || (curWarnD > 0 && shrinkTicks <= curWarnD + 7)) {
       let best = null;
       for (let i = 0; i < 3; i++) {
         const nx = hx + cands[i][0], ny = hy + cands[i][1];
         if (outOfBounds(nx, ny, cols, rows, bounds)) continue;
         const ate = foods.some(f => f.x === nx && f.y === ny);
         const dCenter = Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy);
-        const warnPen = shrinkEdgePenalty(nx, ny, bm, shrinkDelta, shrinkSoon, shrinkTicks || 10, 20000, cands[i]);
+        const warnPen = shrinkEdgePenalty(nx, ny, bm, shrinkDelta, shrinkActive, shrinkTicks || 10, 20000, cands[i], false);
         const sc = -dCenter * 25 - (avoidFood && ate ? 120 : 0) - warnPen;
         if (!best || sc > best.sc) best = { dir: cands[i], sc, nx, ny };
       }
@@ -1560,10 +1594,13 @@
     }
     let bestPath = null, bestVal = -1e9;
     for (let f = 0; f < foods.length; f++) {
-      if (shrinkSoon && isWarningEdge(foods[f].x, foods[f].y, bm, shrinkDelta)) continue;
+      const fDepth = shrinkActive ? warnEdgeDepth(foods[f].x, foods[f].y, bm, shrinkDelta) : 0;
       const p = bfsPath(cols, rows, hx, hy, [foods[f]], sprintGrid, null);
       if (!p || !p.length) continue;
-      if (shrinkSoon && isWarningEdge(p[0].x, p[0].y, bm, shrinkDelta)) continue;
+      // Only skip expiring border food if we cannot safely eat AND exit before the border closes!
+      if (fDepth > 0 && p.length + fDepth + 5 >= shrinkTicks) continue;
+      const firstDepth = shrinkActive ? warnEdgeDepth(p[0].x, p[0].y, bm, shrinkDelta) : 0;
+      if (firstDepth > 0 && shrinkTicks <= firstDepth + 5) continue;
       const dx = p[0].x - hx, dy = p[0].y - hy;
       if (dx === -me.dir[0] && dy === -me.dir[1]) continue;
       let minOppD = 99;
@@ -1572,14 +1609,15 @@
         const d = manhattan(players[i].body[0].x, players[i].body[0].y, foods[f].x, foods[f].y);
         if (d < minOppD) minOppD = d;
       }
-      // Bonus for clustered/corpse foods near this target
+      // Bonus for clustered/corpse foods near this target + expiring border snatch bonus!
       let cluster = 0;
       for (let g = 0; g < foods.length; g++) {
         if (g === f) continue;
         const dd = manhattan(foods[f].x, foods[f].y, foods[g].x, foods[g].y);
         if (dd <= 10) cluster += (11 - dd) * 9;
       }
-      const val = 240 / (p.length + 1) + (minOppD < p.length + 6 ? 65 : 0) + cluster * 0.5 + (foods[f].drop ? 35 : 0);
+      const expireBonus = (fDepth > 0 && shrinkTicks <= 55) ? 55 : 0;
+      const val = 240 / (p.length + 1) + (minOppD < p.length + 6 ? 65 : 0) + cluster * 0.5 + (foods[f].drop ? 35 : 0) + expireBonus;
       if (val > bestVal) { bestVal = val; bestPath = p; }
     }
     if (bestPath && bestPath.length) {
@@ -1597,7 +1635,9 @@
   // Active Opponent Cut-Off / Body-Obstacle Blocking + Smooth L-Path BFS + Static Tail-Safe Flood-Fill.
   // Deliberately leaves time-aware release grids, chamber-split guards, 3-food Bellman tours, Alpha-Beta Minimax, and winning sacrifice math to Optimal.
   function chooseMultiHard(state, meIdx) {
-    const { cols, rows, players, foods, obstacles, bounds, shrinkSoon, shrinkDelta, decaySoon, suddenDeath, mode, stepping } = state;
+    const { cols, rows, players, foods, obstacles, bounds, shrinkSoon, shrinkDelta, shrinkLeft, stepMs, decaySoon, suddenDeath, mode, stepping } = state;
+    const dt = stepMs || 100;
+    const shrinkTicks = (shrinkDelta && typeof shrinkLeft === 'number' && shrinkLeft > 0) ? Math.ceil(shrinkLeft / dt) : 999;
     const me = players[meIdx];
     const mem = getAIMem(me);
     const form = updateHumanForm(mem, 'hard');
@@ -1605,9 +1645,9 @@
     const livingN = isSurvival ? players.reduce((a, p) => a + (p.eliminated ? 0 : 1), 0) : players.length;
     const isFFA = livingN >= 3;
     const bm = getLiveBoundsMetrics(cols, rows, bounds);
-    // Keep ignoreInvulnSafety=true because Master has no shield-landing planner (avoids expiring inside obstacles/bodies)
+    // Pass through obstacles/snakes during early shield (>600ms), then switch to solid-safe landing near expiry
     scratch.ensure(cols * rows);
-    const lethalMe = buildMultiLethal(cols, rows, players, meIdx, true, obstacles, bounds, scratch.lethalMe, stepping);
+    const lethalMe = buildMultiLethal(cols, rows, players, meIdx, me.invuln <= 600, obstacles, bounds, scratch.lethalMe, stepping, foods);
     blockReverseCell(lethalMe, cols, rows, me);
     const blockedOpp = buildOppBlockedGrid(cols, rows, players, meIdx, obstacles, bounds, scratch.blockedOpp);
     const hx = me.body[0].x, hy = me.body[0].y;
@@ -1627,7 +1667,7 @@
     }
     const skipFood = isSurvival && !suddenDeath && !oppStarving && bm.area <= 180 && me.body.length >= 24;
     const urgentStarve = isSurvival && (me.body.length <= 3 || (decaySoon && me.body.length <= 4));
-    const minSpace = Math.min(me.body.length + 2, Math.max(18, Math.round(24 + form * 3)));
+    const minSpace = Math.min(me.body.length + 2, Math.max(12, Math.round((suddenDeath ? 15 : 24) + form * 2.5)));
 
     // Opportunistic human-style body-obstacle / cut-off check when close to an opponent:
     // Cuts across opponent's 2-cell forward lane without abandoning an immediate food in Timed!
@@ -1636,7 +1676,7 @@
       const d = manhattan(hx, hy, foods[f].x, foods[f].y);
       if (d < nearestFoodD) nearestFoodD = d;
     }
-    const cutRange = form < -0.25 ? (isSurvival ? 4 : 3) : (isSurvival ? 6 : 4);
+    const cutRange = form < -0.25 ? (isSurvival ? 5 : 3) : (isSurvival ? 6 : 4);
     const allowCutOff = nearOpp && nearOppD >= 2 && nearOppD <= cutRange
       && !urgentStarve && me.body.length >= 6 && (isSurvival || nearestFoodD > 5);
     if (allowCutOff) {
@@ -1649,7 +1689,7 @@
         const nx = hx + candsC[i][0], ny = hy + candsC[i][1];
         if (outOfBounds(nx, ny, cols, rows, bounds) || lethalMe[ny * cols + nx]) continue;
         const ni = ny * cols + nx;
-        if (oppNext.has(ni) || (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta))) continue;
+        if (oppNext.has(ni) || (shrinkSoon && shrinkTicks <= 12 && isWarningEdge(nx, ny, bm, shrinkDelta))) continue;
         const hitsLane = (nx === lane2x && ny === lane2y) || (isSurvival && nx === lane3x && ny === lane3y);
         if (!hitsLane) continue;
         // Verify our own safety & tail escape before cutting across!
@@ -1677,19 +1717,22 @@
 
     let targetFood = null;
     if (!skipFood && foods.length) {
-      // Exact Voronoi win-probability + 2-food local cluster + contested-steal awareness (tries #1 then #2 food if blocked!)
+      // Exact Voronoi win-probability + 2-food local cluster + contested-steal + basic expiring-border awareness
       const vor = computeMultiVoronoi(cols, rows, players, meIdx, { x: hx, y: hy }, lethalMe, blockedOpp, false);
       const ranked = [];
       for (let f = 0; f < foods.length; f++) {
         const fi = foods[f].y * cols + foods[f].x;
         const dMe = vor.distMe[fi];
         if (dMe >= 1e8) continue;
+        const fDepth = (shrinkDelta && shrinkTicks < 999) ? warnEdgeDepth(foods[f].x, foods[f].y, bm, shrinkDelta) : 0;
+        if (fDepth > 0 && dMe + fDepth + 6 >= shrinkTicks) continue;
         const dOpp = vor.distOpp[fi];
         const margin = dOpp - dMe;
         const pWin = Math.max(0.18, winProbForMargin(margin, isFFA));
-        const stealBoost = (margin >= 1 && dOpp <= dMe + 4) ? (oppStarving ? 1.30 : 1.15) : 1.0;
-        let sc = pWin * gPow(dMe) * (foods[f].drop ? 1.08 : 1.0) * stealBoost;
-        if (foods.length > 1 && pWin >= 0.45) {
+        const stealBoost = (margin >= 1 && dOpp <= dMe + 4) ? (oppStarving ? 1.32 : 1.16) : 1.0;
+        const expBoost = (fDepth > 0 && shrinkTicks <= 42) ? 1.15 : 1.0;
+        let sc = pWin * gPow(dMe) * (foods[f].drop ? 1.08 : 1.0) * stealBoost * expBoost;
+        if (foods.length > 1 && pWin >= 0.45 && form > -0.20) {
           let bestNext = 0;
           for (let g = 0; g < foods.length; g++) {
             if (g === f) continue;
@@ -1701,8 +1744,8 @@
           }
           sc += bestNext;
         }
-        if (form < 0) sc *= 1 + (Math.random() - 0.5) * (-form) * 0.16;
-        ranked.push({ food: foods[f], sc });
+        if (form < 0) sc *= 1 + (Math.random() - 0.5) * (-form) * 0.22;
+        ranked.push({ food: foods[f], sc, dMe, dOpp });
       }
       ranked.sort((a, b) => b.sc - a.sc);
       if (ranked.length) targetFood = ranked[0].food;
@@ -1713,7 +1756,8 @@
         if (!path || !path.length) continue;
         const first = path[0];
         const fi = first.y * cols + first.x;
-        const warnFirst = shrinkSoon && isWarningEdge(first.x, first.y, bm, shrinkDelta);
+        const wDepth = (shrinkDelta && shrinkTicks < 999) ? warnEdgeDepth(first.x, first.y, bm, shrinkDelta) : 0;
+        const warnFirst = wDepth > 0 && shrinkTicks <= wDepth + 8;
         if (warnFirst || (!urgentStarve && oppNext.has(fi))) continue;
         let onward = 0;
         for (let k = 0; k < 4; k++) {
@@ -1725,17 +1769,6 @@
         const safeEnough = urgentStarve ? (ff.count >= 2 && (onward > 0 || path.length === 1)) : (onward > 0 && (ff.count >= minSpace || ff.reachedTarget));
         if (safeEnough) {
           const moveDir = [first.x - hx, first.y - hy];
-          const isStraight = moveDir[0] === me.dir[0] && moveDir[1] === me.dir[1];
-          if (!urgentStarve && form < -0.20 && !isStraight && path.length > 2 && Math.random() < (-form - 0.15) * 0.18) {
-            const sx = hx + me.dir[0], sy = hy + me.dir[1];
-            const si = sy * cols + sx;
-            if (!outOfBounds(sx, sy, cols, rows, bounds) && !lethalMe[si] && !oppNext.has(si) && !(shrinkSoon && isWarningEdge(sx, sy, bm, shrinkDelta))) {
-              const sff = floodFill(cols, rows, sx, sy, lethalMe, minSpace + 6, tailIdx, false, false);
-              if (sff.count >= minSpace || sff.reachedTarget) {
-                return { dir: me.dir, intent: oppStarving ? 'Food deny' : 'Voronoi race', debug: { head: me.body[0], path, safeCount: sff.count } };
-              }
-            }
-          }
           return {
             dir: moveDir,
             intent: urgentStarve ? 'Hunger race' : (oppStarving ? 'Food deny' : 'Voronoi race'),
@@ -1761,7 +1794,8 @@
       const dCenter = Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy);
       const ate = foods.some(f => f.x === nx && f.y === ny);
       const safeBonus = (ff.count >= minSpace || ff.reachedTarget) ? 1400 : 0;
-      const warnPen = (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta)) ? 2600 : 0;
+      const wDepth = (shrinkDelta && shrinkTicks < 999) ? warnEdgeDepth(nx, ny, bm, shrinkDelta) : 0;
+      const warnPen = (wDepth > 0 && shrinkTicks <= wDepth + 9) ? 2800 : 0;
       const straightTie = (cands[i][0] === me.dir[0] && cands[i][1] === me.dir[1]) ? 4 : 0;
       const score = safeBonus + ff.count * 24 + (ff.reachedTarget ? 900 : 0) + (onward === 0 ? -1800 : 0) + straightTie
         - (oppNext.has(ny * cols + nx) ? (urgentStarve ? 450 : 1200) : 0)
@@ -1989,28 +2023,57 @@
 
   // Exact 3-food ordered Bellman tour over top-6 foods. Reuses optional `cachedFields` (Map<cellIdx, Int16Array>)
   // computed at root so strategic candidate steps avoid redundant full-board BFSes.
-  // Supports optional `tourOpts`: { denyMap: Map<cellIdx, mult>, contestedBoost: number } for Survival starvation denial & Timed steals!
+  // Supports `tourOpts`: { denyMap, contestedBoost, canSprint, sprintBurnPts, bm, shrinkDelta, shrinkTicks, ticksLeft, isSurvival }.
   function computeMultiFoodTour(cols, rows, foods, distMe, distOpp, blockedMe, isFFA, cachedFields, tourOpts) {
     const F = foods.length;
-    if (!F) return { bestVal: 0, bestTarget: null, topFoods: [], secondarySum: 0, fieldMap: cachedFields || new Map() };
+    if (!F) return { bestVal: 0, bestTarget: null, bestDMe: 999, bestDOpp: 999, bestWantSprint: false, topFoods: [], secondarySum: 0, fieldMap: cachedFields || new Map() };
     const denyMap = tourOpts && tourOpts.denyMap ? tourOpts.denyMap : null;
     const contestedBoost = (tourOpts && tourOpts.contestedBoost) ? tourOpts.contestedBoost : 0;
     const canSprintTour = !!(tourOpts && tourOpts.canSprint);
     const sprintBurnPts = (tourOpts && tourOpts.sprintBurnPts) ? tourOpts.sprintBurnPts : 250; // 1 len (2000) / 8 cells
+    const bm = tourOpts && tourOpts.bm ? tourOpts.bm : null;
+    const shrinkDelta = tourOpts && tourOpts.shrinkDelta ? tourOpts.shrinkDelta : null;
+    const shrinkTicks = (tourOpts && typeof tourOpts.shrinkTicks === 'number') ? tourOpts.shrinkTicks : 999;
+    const ticksLeft = (tourOpts && typeof tourOpts.ticksLeft === 'number') ? tourOpts.ticksLeft : 999999;
+    const isSurvival = !!(tourOpts && tourOpts.isSurvival);
+    const shrinkActive = !!(bm && shrinkDelta && shrinkTicks < 999);
 
-    const evalFoodEV = (dMe, dOpp, mult) => {
-      const pWalk = winProbForMargin(dOpp - dMe, isFFA);
-      const vWalk = pWalk * FOOD_PTS * gPow(dMe) * mult;
-      // Only consider sprinting when walking does NOT already cleanly win (pWalk < 0.85) and 1.5x flips the race!
-      if (!canSprintTour || pWalk >= 0.85 || dMe < 2 || dMe > 18) return { val: vWalk, p: pWalk, tArr: dMe, sprint: false };
+    const evalFoodEV = (dMe, dOpp, mult, expDepth) => {
+      // Exact Timed 0:00 clock horizon & Survival expiring-border snatch feasibility!
+      const exitNeed = expDepth > 0 ? (expDepth + 5) : 0; // turn-around + exit inward + safety margin
+      const walkOkClock = dMe <= ticksLeft;
+      const walkOkBorder = expDepth <= 0 || (dMe + exitNeed < shrinkTicks);
+      const walkFeasible = walkOkClock && walkOkBorder;
+
       const tSpr = Math.ceil(dMe / 1.5);
+      const sprOkClock = tSpr <= ticksLeft;
+      const sprOkBorder = expDepth <= 0 || (Math.ceil((dMe + exitNeed) / 1.5) < shrinkTicks - 1);
+      const sprFeasible = canSprintTour && dMe >= 2 && dMe <= 18 && sprOkClock && sprOkBorder;
+
+      if (!walkFeasible && !sprFeasible) {
+        return { val: 0, p: 0, tArr: 999, sprint: false, dead: true };
+      }
+
+      const pWalk = walkFeasible ? winProbForMargin(dOpp - dMe, isFFA) : 0;
+      const vWalk = walkFeasible ? (pWalk * FOOD_PTS * gPow(dMe) * mult) : -1e9;
+
+      if (!sprFeasible) return { val: vWalk, p: pWalk, tArr: dMe, sprint: false, dead: false };
+
+      // Sprint is eligible when: (a) walking misses 0:00 / expiring-border exit window while 1.5x makes it (<=16 cells), OR
+      // (b) walking does NOT already cleanly win (pWalk < 0.85) and 1.5x flips the race within positive-EV burn distance!
       const pSpr = winProbForMargin(dOpp - tSpr, isFFA);
-      if (pSpr <= pWalk + 0.15) return { val: vWalk, p: pWalk, tArr: dMe, sprint: false };
+      const rescueSprint = !walkFeasible && dMe <= 16 && pSpr >= 0.35;
+      const maxStealD = isFFA ? 10 : 12;
+      const stealSprint = walkFeasible && dMe <= maxStealD && pWalk < 0.85 && pSpr > pWalk + 0.15;
+      if (!rescueSprint && !stealSprint) return { val: vWalk, p: pWalk, tArr: dMe, sprint: false, dead: false };
+
       const vSpr = pSpr * FOOD_PTS * gPow(tSpr) * mult - dMe * sprintBurnPts;
-      return vSpr > vWalk ? { val: vSpr, p: pSpr, tArr: tSpr, sprint: true } : { val: vWalk, p: pWalk, tArr: dMe, sprint: false };
+      return vSpr > vWalk
+        ? { val: vSpr, p: pSpr, tArr: tSpr, sprint: true, dead: false }
+        : { val: vWalk, p: pWalk, tArr: dMe, sprint: false, dead: false };
     };
 
-    const foodWeight = (fi, dMe, dOpp, drop) => {
+    const foodWeight = (fx, fy, fi, dMe, dOpp, drop, expDepth) => {
       let mult = drop ? 1.04 : 1.0;
       const margin = dOpp - dMe;
       if (contestedBoost > 0 && margin >= 1 && dOpp <= dMe + 5) mult += contestedBoost;
@@ -2018,21 +2081,39 @@
         const dm = denyMap.get(fi);
         if (dm && (margin >= -1 || (canSprintTour && dOpp >= Math.ceil(dMe / 1.5) - 1))) mult *= dm;
       }
+      // Use-it-or-lose-it expiring border resource bonus: eating before the wall destroys it extracts +2 net board food!
+      if (expDepth > 0 && shrinkTicks <= 75) {
+        const urg = shrinkTicks <= 30 ? 1.48 : (shrinkTicks <= 50 ? 1.32 : 1.18);
+        // Only boost when no opponent can easily pin us against the collapsing wall
+        if (dOpp >= dMe + 2 || shrinkTicks > dMe + expDepth + 10) mult *= urg;
+      }
+      // Cul-de-sac / 1-exit trap-food discounting when an opponent is close enough to seal the pocket entrance
+      if (dOpp <= dMe + 5) {
+        let exits = 0;
+        if (fx + 1 < cols && !blockedMe[fi + 1]) exits++;
+        if (fx > 0 && !blockedMe[fi - 1]) exits++;
+        if (fy + 1 < rows && !blockedMe[fi + cols]) exits++;
+        if (fy > 0 && !blockedMe[fi - cols]) exits++;
+        if (exits <= 1) mult *= (isSurvival ? 0.30 : 0.48);
+      }
       return mult;
     };
 
     const ranked = [];
     for (let f = 0; f < F; f++) {
-      const fi = foods[f].y * cols + foods[f].x;
+      const fx = foods[f].x, fy = foods[f].y;
+      const fi = fy * cols + fx;
       const dMe = distMe[fi];
       if (dMe >= 1e8) continue;
       const dOpp = distOpp[fi];
       const margin = dOpp - dMe;
-      const mult = foodWeight(fi, dMe, dOpp, !!foods[f].drop);
-      const ev = evalFoodEV(dMe, dOpp, mult);
-      ranked.push({ f, fi, x: foods[f].x, y: foods[f].y, dMe, dOpp, margin, drop: !!foods[f].drop, mult, evVal: ev.val, evP: ev.p, evArr: ev.tArr, evSprint: ev.sprint });
+      const expDepth = shrinkActive ? warnEdgeDepth(fx, fy, bm, shrinkDelta) : 0;
+      const mult = foodWeight(fx, fy, fi, dMe, dOpp, !!foods[f].drop, expDepth);
+      const ev = evalFoodEV(dMe, dOpp, mult, expDepth);
+      if (ev.dead) continue;
+      ranked.push({ f, fi, x: fx, y: fy, dMe, dOpp, margin, expDepth, drop: !!foods[f].drop, mult, evVal: ev.val, evP: ev.p, evArr: ev.tArr, evSprint: ev.sprint });
     }
-    if (!ranked.length) return { bestVal: 0, bestTarget: null, topFoods: [], secondarySum: 0, fieldMap: cachedFields || new Map() };
+    if (!ranked.length) return { bestVal: 0, bestTarget: null, bestDMe: 999, bestDOpp: 999, bestWantSprint: false, topFoods: [], secondarySum: 0, fieldMap: cachedFields || new Map() };
 
     ranked.sort((a, b) => b.evVal - a.evVal);
     const topK = Math.min(ranked.length, 6);
@@ -2055,40 +2136,56 @@
       }
     }
 
-    let bestVal = -1e9, bestIdx = -1, secondarySum = 0;
+    let bestVal = -1e9, bestIdx = -1, bestWantSprint = false, secondarySum = 0;
     for (let i = 0; i < topK; i++) {
       const r0 = ranked[i];
       const p0 = r0.evP;
       const v0 = r0.evVal;
       let bestFromI = v0;
+      let wantSprintI = r0.evSprint;
 
       if (topK > 1 && p0 >= 0.30) {
         for (let j = 0; j < topK; j++) {
           if (j === i) continue;
           const d01 = pair[i * topK + j];
           if (d01 >= 9000 || d01 > 34) continue;
-          const arr1 = r0.evArr + d01;
           const r1 = ranked[j];
-          const p1 = winProbForMargin(r1.dOpp - arr1, isFFA);
-          const v01 = v0 + p1 * FOOD_PTS * gPow(arr1) * r1.mult;
-          if (v01 > bestFromI) bestFromI = v01;
+          const arr1 = r0.evArr + d01;
+          const borderOk1 = r1.expDepth <= 0 || (arr1 + r1.expDepth + 5 < shrinkTicks);
+          if (arr1 <= ticksLeft && borderOk1) {
+            const p1 = winProbForMargin(r1.dOpp - arr1, isFFA);
+            const v01 = v0 + p1 * FOOD_PTS * gPow(arr1) * r1.mult;
+            if (v01 > bestFromI) { bestFromI = v01; wantSprintI = r0.evSprint; }
 
-          if (topK > 2 && p1 >= 0.30) {
-            for (let k = 0; k < topK; k++) {
-              if (k === i || k === j) continue;
-              const d12 = pair[j * topK + k];
-              if (d12 >= 9000 || d12 > 28) continue;
-              const arr2 = arr1 + d12;
-              const r2 = ranked[k];
-              const p2 = winProbForMargin(r2.dOpp - arr2, isFFA);
-              const v012 = v01 + p2 * FOOD_PTS * gPow(arr2) * r2.mult;
-              if (v012 > bestFromI) bestFromI = v012;
+            if (topK > 2 && p1 >= 0.30) {
+              for (let k = 0; k < topK; k++) {
+                if (k === i || k === j) continue;
+                const d12 = pair[j * topK + k];
+                if (d12 >= 9000 || d12 > 28) continue;
+                const r2 = ranked[k];
+                const arr2 = arr1 + d12;
+                const borderOk2 = r2.expDepth <= 0 || (arr2 + r2.expDepth + 5 < shrinkTicks);
+                if (arr2 <= ticksLeft && borderOk2) {
+                  const p2 = winProbForMargin(r2.dOpp - arr2, isFFA);
+                  const v012 = v01 + p2 * FOOD_PTS * gPow(arr2) * r2.mult;
+                  if (v012 > bestFromI) { bestFromI = v012; wantSprintI = r0.evSprint; }
+                }
+              }
+            }
+          } else if (canSprintTour && !isSurvival && ticksLeft < 180 && arr1 > ticksLeft) {
+            // 2-food buzzer sprint: walking misses 2nd apple before 0:00 while 1.5x eats both!
+            const totalD = r0.dMe + d01;
+            const arr1Spr = Math.ceil(totalD / 1.5);
+            if (totalD <= 18 && arr1Spr <= ticksLeft) {
+              const p1 = winProbForMargin(r1.dOpp - arr1Spr, isFFA);
+              const v01Spr = v0 + p1 * FOOD_PTS * gPow(arr1Spr) * r1.mult - totalD * sprintBurnPts;
+              if (v01Spr > bestFromI) { bestFromI = v01Spr; wantSprintI = true; }
             }
           }
         }
       }
 
-      if (bestFromI > bestVal) { bestVal = bestFromI; bestIdx = i; }
+      if (bestFromI > bestVal) { bestVal = bestFromI; bestIdx = i; bestWantSprint = wantSprintI; }
       if (r0.margin >= 1) secondarySum += p0 * FOOD_PTS * gPow(r0.dMe) * 0.04;
     }
 
@@ -2108,35 +2205,38 @@
       });
     }
 
-    if (bestIdx < 0) return { bestVal: 0, bestTarget: null, bestDMe: 999, bestDOpp: 999, topFoods, secondarySum: 0, fieldMap };
+    if (bestIdx < 0) return { bestVal: 0, bestTarget: null, bestDMe: 999, bestDOpp: 999, bestWantSprint: false, topFoods, secondarySum: 0, fieldMap };
     return {
       bestVal,
       bestTarget: foods[ranked[bestIdx].f],
       bestDMe: ranked[bestIdx].dMe,
       bestDOpp: ranked[bestIdx].dOpp,
+      bestWantSprint,
       topFoods,
       secondarySum,
       fieldMap
     };
   }
 
-  // Evaluate how severely an opponent's movement space and legal exits are restricted (wall-off & chamber squeeze).
-  function evalOppRestriction(cols, rows, players, oppIdx, obstacles, stepMs, bounds, killVal, isSurvival, staticRel) {
+  // Evaluate how severely an opponent's movement space, chokepoint delta, and collapsing-border escape are restricted.
+  function evalOppRestriction(cols, rows, players, oppIdx, obstacles, stepMs, bounds, killVal, isSurvival, staticRel, prevOppArea, bm, shrinkDelta, shrinkTicks) {
     const opp = players[oppIdx];
-    if (!opp || !opp.alive || opp.invuln > 350) return { score: 0, trapped: false, oppArea: 99 };
+    if (!opp || !opp.alive || opp.invuln > 350) return { score: 0, trapped: false, oppArea: 99, borderPin: false };
     const oh = opp.body[0];
     scratch.ensure(cols * rows);
     const relOpp = buildMultiReleaseGrid(cols, rows, players, oppIdx, obstacles, stepMs, bounds, scratch.relOpp, staticRel);
     const oppTail = opp.body[opp.body.length - 1];
-    const oppCap = Math.min(cols * rows, Math.max(opp.body.length * 2 + 12, 72));
+    const oppCap = Math.min(cols * rows, Math.max(opp.body.length * 2 + 12, 84));
     const oppFF = timeAwareFloodFill(cols, rows, oh.x, oh.y, relOpp, oppCap, oppTail.y * cols + oppTail.x, true);
 
     const oDirs = relDirs(opp.dir);
-    let exits = 0, bestExit2 = 0;
+    let exits = 0, bestExit2 = 0, inwardExits = 0;
+    const oppWarnD = (bm && shrinkDelta && shrinkTicks <= 28) ? warnEdgeDepth(oh.x, oh.y, bm, shrinkDelta) : 0;
     for (let k = 0; k < 3; k++) {
       const ex = oh.x + oDirs[k][0], ey = oh.y + oDirs[k][1];
       if (!outOfBounds(ex, ey, cols, rows, bounds) && relOpp[ey * cols + ex] <= 1) {
         exits++;
+        if (oppWarnD > 0 && warnEdgeDepth(ex, ey, bm, shrinkDelta) < oppWarnD) inwardExits++;
         let e2 = 0;
         for (let m = 0; m < 4; m++) {
           const e2x = ex + ORTHO[m][0], e2y = ey + ORTHO[m][1];
@@ -2146,7 +2246,7 @@
       }
     }
 
-    let s = 0, trapped = false;
+    let s = 0, trapped = false, borderPin = false;
     if (exits === 0 || (oppFF.count < opp.body.length && !oppFF.reachedTarget)) {
       s += killVal * 0.94 + Math.max(0, opp.body.length - oppFF.count) * 190;
       trapped = true;
@@ -2158,10 +2258,25 @@
     } else if (isSurvival && oppFF.count < 44 && !oppFF.reachedTarget) {
       s += (44 - oppFF.count) * 72;
     }
+    // Chokepoint delta-cut: sealing a corridor that slashes opponent's open area by >= 35%!
+    if (!trapped && prevOppArea > 26 && !oppFF.reachedTarget && oppFF.count < prevOppArea * 0.65) {
+      const cut = prevOppArea - oppFF.count;
+      s += Math.min(isSurvival ? 6500 : 2800, cut * (isSurvival ? 115 : 55));
+    }
+    // Offensive border-pin: opponent is on the collapsing strip and we blocked their inward escape!
+    if (oppWarnD > 0 && shrinkTicks <= 24) {
+      if (inwardExits === 0 && shrinkTicks <= oppWarnD + 8) {
+        s += killVal * (shrinkTicks <= oppWarnD + 4 ? 0.85 : 0.45);
+        borderPin = true;
+      } else if (inwardExits === 0) {
+        s += isSurvival ? 2600 : 900;
+        borderPin = true;
+      }
+    }
     if (!trapped && exits === 1 && !oppFF.reachedTarget) {
       s += isSurvival ? 1650 : 620;
     }
-    return { score: s, trapped, oppArea: oppFF.count };
+    return { score: s, trapped, oppArea: oppFF.count, borderPin };
   }
 
   // Fast Bellman-calibrated leaf evaluation for 3-5 ply search using exact obstacle-aware 2-food tours,
@@ -2215,8 +2330,9 @@
       }
       if (exits === 0) score -= deathCost * 0.95;
       else if (exits === 1 && staticFF.count < 24 && !staticFF.reachedTarget) score -= isSurvival ? 2400 : 320;
-      if (modeCtx && modeCtx.shrinkSoon) {
-        score -= shrinkEdgePenalty(mh.x, mh.y, bm, modeCtx.shrinkDelta, true, modeCtx.shrinkTicks || 12, deathCost, me.dir);
+      if (modeCtx && modeCtx.shrinkDelta && modeCtx.shrinkTicks < 60) {
+        const pinRisk = !!(threat0Idx >= 0 && players[threat0Idx] && players[threat0Idx].alive && manhattan(mh.x, mh.y, players[threat0Idx].body[0].x, players[threat0Idx].body[0].y) <= 6);
+        score -= shrinkEdgePenalty(mh.x, mh.y, bm, modeCtx.shrinkDelta, true, Math.max(1, modeCtx.shrinkTicks - pliesElapsed), deathCost, me.dir, pinRisk);
       }
       if (pliesElapsed <= 1 && oppDangerAll && oppDangerAll[mIdx]) {
         score -= isSurvival ? (me.body.length <= 3 ? 24000 : 4200) : 600;
@@ -2242,26 +2358,33 @@
     const opp = (threat0Idx >= 0 && players[threat0Idx].alive) ? players[threat0Idx] : null;
     const oIdx = opp ? (opp.body[0].y * cols + opp.body[0].x) : -1;
 
-    // Active opponent wall-off, chamber squeeze, and wall-pin inside-lane control
+    // Active opponent wall-off, chamber squeeze, border-pin & parallel wall-pin inside-lane control
     if (opp) {
       const oh = opp.body[0];
       const oppDist = manhattan(mh.x, mh.y, oh.x, oh.y);
       if (opp.invuln <= 350 && oppDist <= (isSurvival ? 15 : 12)) {
         const oppLoss = multiCrashLoss(opp.body.length);
         const killVal = modeCtx ? modeCtx.killReward : ((oppLoss * (isFFA ? 0.9 : 1.0) + 2.5) * 2000);
-        const rest = evalOppRestriction(cols, rows, players, threat0Idx, obstacles, stepMs, bounds, killVal, isSurvival, staticRel);
-        const huntMult = (isSurvival && opp.body.length <= 4) ? 1.35 : 1.0;
+        const remShrink = (modeCtx && modeCtx.shrinkDelta && modeCtx.shrinkTicks < 999) ? Math.max(1, modeCtx.shrinkTicks - pliesElapsed) : 999;
+        const rest = evalOppRestriction(cols, rows, players, threat0Idx, obstacles, stepMs, bounds, killVal, isSurvival, staticRel, modeCtx ? modeCtx.rootOppArea : 0, bm, modeCtx ? modeCtx.shrinkDelta : null, remShrink);
+        const huntMult = (isSurvival && opp.body.length <= 4) ? 1.38 : 1.0;
         score += rest.score * huntMult;
         if (!rest.trapped) {
           score += (Math.min(myFF.count, 70) - Math.min(rest.oppArea, 70)) * (isSurvival ? 22 : 5);
         }
-        if (me.invuln <= 350 && oppDist <= 5) {
+        if (me.invuln <= 350 && oppDist <= 6) {
           const dCenterMe = Math.abs(mh.x - bm.cx) + Math.abs(mh.y - bm.cy);
           const dCenterOpp = Math.abs(oh.x - bm.cx) + Math.abs(oh.y - bm.cy);
-          if (onLiveWall(mh.x, mh.y, bm) && dCenterOpp + 1 < dCenterMe) {
-            score -= isSurvival ? 480 : 240;
-          } else if (onLiveWall(oh.x, oh.y, bm) && dCenterMe + 1 < dCenterOpp) {
-            score += isSurvival ? 360 : 160;
+          const oppEdge = Math.min(oh.x - bm.minX, bm.maxX - oh.x, oh.y - bm.minY, bm.maxY - oh.y);
+          const meEdge = Math.min(mh.x - bm.minX, bm.maxX - mh.x, mh.y - bm.minY, bm.maxY - mh.y);
+          if (meEdge <= 1 && dCenterOpp + 1 < dCenterMe) {
+            score -= isSurvival ? 680 : 320;
+          } else if (oppEdge <= 1 && dCenterMe + 1 < dCenterOpp) {
+            // Parallel wall-pin herding: holding the inside lane ahead of an opponent hugging the wall!
+            const aheadDot = (mh.x - oh.x) * opp.dir[0] + (mh.y - oh.y) * opp.dir[1];
+            const pinScale = (aheadDot >= 0 && oppDist <= 5) ? 2.2 : 1.0;
+            const fragMult = (isSurvival && opp.body.length <= 4) || (!isSurvival && modeCtx && modeCtx.trailingLate && modeCtx.oppIsKeyRival) ? 1.45 : 1.0;
+            score += (isSurvival ? 480 : 220) * pinScale * fragMult;
           }
         }
       }
@@ -2455,13 +2578,16 @@
       for (let j = 0; j < oppMoves.length; j++) {
         const sim = simulateApexStep(cols, rows, players, meIdx, threat0Idx, secIndices, md, oppMoves[j], foods, obsGrid, stepMs, bounds);
         const meNextH = !sim.mDead ? sim.nextPlayers[meIdx].body[0] : null;
-        const shrinkKillMe = !!(meNextH && modeCtx && modeCtx.shrinkSoon && (pliesElapsed + 1) >= modeCtx.shrinkTicks && isWarningEdge(meNextH.x, meNextH.y, modeCtx.bm, modeCtx.shrinkDelta));
+        const oppNextH = (threat0Idx >= 0 && !sim.oDead && sim.nextPlayers[threat0Idx] && sim.nextPlayers[threat0Idx].alive) ? sim.nextPlayers[threat0Idx].body[0] : null;
+        const shrinkAtNext = !!(modeCtx && modeCtx.shrinkDelta && (pliesElapsed + 1) >= modeCtx.shrinkTicks);
+        const shrinkKillMe = !!(meNextH && shrinkAtNext && warnEdgeDepth(meNextH.x, meNextH.y, modeCtx.bm, modeCtx.shrinkDelta) > 0);
+        const shrinkKillOpp = !!(oppNextH && shrinkAtNext && warnEdgeDepth(oppNextH.x, oppNextH.y, modeCtx.bm, modeCtx.shrinkDelta) > 0);
         let val;
         if (sim.mHeadOn) {
           val = evalHeadOnValue(me, opp, modeCtx, timeLeft).val * disc;
         } else if (sim.mDead || shrinkKillMe) {
           val = -deathCost * disc;
-        } else if (sim.oDead) {
+        } else if (sim.oDead || shrinkKillOpp) {
           const selfPen = postKillSelfPenalty(cols, rows, sim.nextPlayers, meIdx, obstacles, stepMs, bounds, deathCost, modeCtx ? modeCtx.staticRel : null);
           val = (killReward + (sim.mAte ? eatValMe : 0) - selfPen) * disc;
         } else {
@@ -2491,13 +2617,16 @@
     const dt = stepMs || 100;
     const sprintMinLen = state.sprintMinLen || 4;
     const sprintBurnSteps = state.sprintBurnSteps || 8;
-    const shrinkTicks = (shrinkSoon && typeof shrinkLeft === 'number' && shrinkLeft > 0) ? Math.ceil(shrinkLeft / dt) : (shrinkSoon ? 10 : 999);
+    const shrinkTicks = (shrinkDelta && typeof shrinkLeft === 'number' && shrinkLeft > 0) ? Math.ceil(shrinkLeft / dt) : (shrinkSoon ? 10 : 999);
+    const shrinkActive = !!(shrinkDelta && shrinkTicks < 999);
     const decayTicks = (typeof decayLeft === 'number' && decayLeft > 0) ? Math.ceil(decayLeft / dt) : 0;
     const me = players[meIdx];
     const N = players.length;
     const isSurvival = mode === 'survival';
     const livingN = isSurvival ? players.reduce((a, p) => a + (p.eliminated ? 0 : 1), 0) : N;
     const isFFA = livingN >= 3;
+    const tLeftNum = typeof timeLeft === 'number' ? timeLeft : 999999;
+    const ticksLeft = !isSurvival ? Math.max(1, Math.floor(tLeftNum / dt)) : 999999;
     const bm = getLiveBoundsMetrics(cols, rows, bounds);
     const hx = me.body[0].x, hy = me.body[0].y;
     const nCells = cols * rows;
@@ -2508,11 +2637,15 @@
     stampBounds(obsGrid, cols, rows, bounds, 1);
     stampObstacles(obsGrid, cols, rows, obstacles);
 
-    // Track closest alive opponents (primary threat + up to 2 nearby secondary opponents)
+    // Track standings, key rival, and closest alive opponents
     const opps = [];
-    let oppMinLen = 999, oppMaxLen = 0;
+    let oppMinLen = 999, oppMaxLen = 0, bestOppLen = 0, keyRivalIdx = -1;
     for (let i = 0; i < N; i++) {
-      if (i === meIdx || !players[i].alive) continue;
+      if (i === meIdx) continue;
+      if (isSurvival && players[i].eliminated) continue;
+      const effLen = players[i].alive ? players[i].body.length : (players[i].nextLength || 2);
+      if (effLen > bestOppLen) { bestOppLen = effLen; keyRivalIdx = i; }
+      if (!players[i].alive) continue;
       const d = manhattan(hx, hy, players[i].body[0].x, players[i].body[0].y);
       const l = players[i].body.length;
       if (l < oppMinLen) oppMinLen = l;
@@ -2526,7 +2659,7 @@
       ? evalSurvivalFoodProfile(me.body.length, bm.area, decayInterval || 0, decayAmount || 1, decaySoon, !!suddenDeath, oppMinLen, oppMaxLen, decayTicks)
       : { safeLen: 999, foodScale: 1.0, eatBonus: 0, avoidFood: false, urgent: false };
 
-    // 1) Safe-landing shield sprint (food rush when hungry/Timed, center/border-safe positioning when shielded in Survival)
+    // 1) Safe-landing shield sprint (snatches expiring border apples when exit slack allows, safe landing near expiry)
     const shieldRes = chooseShieldSprint(cols, rows, players, meIdx, foods, obstacles, dt, bounds, survFood.avoidFood, !!shrinkSoon, shrinkDelta, shrinkTicks);
     if (shieldRes) {
       const shLen = me.body.length;
@@ -2552,11 +2685,21 @@
     blockReverseCell(lethalMe, cols, rows, me);
     const blockedOpp = buildOppBlockedGrid(cols, rows, players, meIdx, obstacles, bounds, scratch.blockedOpp);
 
-    const threat0Idx = opps.length ? opps[0].idx : -1;
-    const threatDist = opps.length ? opps[0].dist : 999;
+    // Primary threat selection: in Timed FFA, prioritize nearby keyRival if within +3 cells of the nearest snake!
+    let threat0Idx = opps.length ? opps[0].idx : -1;
+    let threatDist = opps.length ? opps[0].dist : 999;
+    if (!isSurvival && isFFA && keyRivalIdx >= 0 && keyRivalIdx !== threat0Idx && players[keyRivalIdx].alive) {
+      const krDist = manhattan(hx, hy, players[keyRivalIdx].body[0].x, players[keyRivalIdx].body[0].y);
+      if (krDist <= 9 && krDist <= threatDist + 2) {
+        threat0Idx = keyRivalIdx;
+        threatDist = krDist;
+      }
+    }
     const secIndices = [];
-    for (let k = 1; k < opps.length && secIndices.length < 2; k++) {
-      if (opps[k].dist <= 8) secIndices.push(opps[k].idx);
+    for (let k = 0; k < opps.length && secIndices.length < 2; k++) {
+      const oi = opps[k].idx;
+      if (oi === threat0Idx) continue;
+      if (opps[k].dist <= 8 || (!isSurvival && oi === keyRivalIdx && opps[k].dist <= 12)) secIndices.push(oi);
     }
 
     const oppDangerAll = scratch.oppDangerAll;
@@ -2622,12 +2765,14 @@
       }
     }
 
-    // Build Survival starvation-denial map (steal the nearest lifeline food from any opponent about to starve to Decay!)
-    // and Timed contested-steal multiplier (stealing contested food doubles relative lead swing!).
+    // Build Survival starvation-denial map (steal lifeline food from fragile/starving opponents under Decay!)
     let denyMap = null;
-    if (isSurvival && foods.length && (decaySoon || suddenDeath || (decayTicks > 0 && decayTicks <= 38))) {
+    const activeDecayPressure = isSurvival && (decaySoon || suddenDeath || (decayInterval > 0 && decayInterval <= 7500) || (decayTicks > 0 && decayTicks <= 42));
+    if (activeDecayPressure && foods.length) {
       for (let i = 0; i < N; i++) {
-        if (i === meIdx || !players[i].alive || players[i].body.length > 3) continue;
+        if (i === meIdx || !players[i].alive) continue;
+        const oLen = players[i].body.length;
+        if (oLen > 5 || (oLen > 3 && !suddenDeath && !(decayInterval > 0 && decayInterval <= 7500))) continue;
         const oh = players[i].body[0];
         let bestF = null, bestD = 9999;
         for (let f = 0; f < foods.length; f++) {
@@ -2637,7 +2782,7 @@
         if (bestF) {
           if (!denyMap) denyMap = new Map();
           const fi = bestF.y * cols + bestF.x;
-          const mult = players[i].body.length <= 2 ? 2.3 : 1.7;
+          const mult = oLen <= 2 ? 2.6 : (oLen === 3 ? 1.9 : 1.35);
           if (!denyMap.has(fi) || mult > denyMap.get(fi)) denyMap.set(fi, mult);
         }
       }
@@ -2647,17 +2792,23 @@
     const canSprintTour = myLenNow >= (isSurvival ? 6 : 5) && !burnNearFloor;
     const tourOpts = {
       denyMap,
-      contestedBoost: !isSurvival ? (isFFA ? 0.08 : 0.14) : (suddenDeath ? 0.24 : 0),
+      contestedBoost: !isSurvival ? (isFFA ? 0.08 : 0.14) : (suddenDeath ? 0.28 : 0.06),
       canSprint: canSprintTour,
-      sprintBurnPts: isSurvival ? 320 : 250
+      sprintBurnPts: isSurvival ? 320 : 250,
+      bm,
+      shrinkDelta: shrinkDelta || null,
+      shrinkTicks,
+      ticksLeft,
+      isSurvival
     };
 
-    // Root Voronoi + exact 3-food Bellman tour (fields cached & reused across strategic candidates)
+    // Root Voronoi + exact horizon-bounded 3-food Bellman tour (fields cached & reused across strategic candidates)
     const rootVor = computeMultiVoronoi(cols, rows, players, meIdx, { x: hx, y: hy }, lethalMe, blockedOpp, false);
     const rootTour = computeMultiFoodTour(cols, rows, foods, rootVor.distMe, rootVor.distOpp, lethalMe, isFFA, null, tourOpts);
     const rootGoal = rootTour.bestTarget;
     const rootDMe = rootTour.bestDMe;
     const rootDOpp = rootTour.bestDOpp;
+    const rootWantSprint = rootTour.bestWantSprint;
     const topFoods = rootTour.topFoods;
     const rootFieldMap = rootTour.fieldMap;
 
@@ -2666,19 +2817,29 @@
     const myLoss = multiCrashLoss(me.body.length);
     const oppLoss = threat0 ? multiCrashLoss(threat0.body.length) : 2;
 
-    // Standings & key-rival tracking so Optimal plays strictly to WIN (not just farm raw length!)
-    let bestOppLen = 0, keyRivalIdx = -1;
+    // Best OTHER opponent length (excluding threat0) for exact FFA Final-3s Respawn-Lock Checkmate
+    let bestOtherOppLen = 0;
     for (let i = 0; i < N; i++) {
-      if (i === meIdx) continue;
+      if (i === meIdx || i === threat0Idx) continue;
       if (isSurvival && players[i].eliminated) continue;
-      const l = players[i].alive ? players[i].body.length : players[i].nextLength;
-      if (l > bestOppLen) { bestOppLen = l; keyRivalIdx = i; }
+      const l = players[i].alive ? players[i].body.length : (players[i].nextLength || 2);
+      if (l > bestOtherOppLen) bestOtherOppLen = l;
     }
+
     const leadMargin = me.body.length - bestOppLen;
     const oppIsKeyRival = !isFFA || (threat0Idx >= 0 && (threat0Idx === keyRivalIdx || (threat0 && threat0.body.length >= bestOppLen - 4)));
-    const tLeftNum = typeof timeLeft === 'number' ? timeLeft : 999999;
+    const uncatchableLead = !isSurvival && tLeftNum <= 12000 && leadMargin >= Math.max(6, Math.ceil(tLeftNum / 2200) * 2 + 2);
     const leadingLate = !isSurvival && tLeftNum <= 15000 && leadMargin >= 4;
-    const trailingLate = !isSurvival && tLeftNum <= 14000 && leadMargin <= -2;
+    const trailingLate = !isSurvival && tLeftNum <= 18000 && leadMargin <= 0;
+
+    // Baseline opponent open area before our move (for chokepoint delta-cut detection!)
+    let rootOppArea = 0;
+    if (threat0 && threat0.alive && threat0.invuln <= 350 && threatDist <= (isSurvival ? 16 : 14)) {
+      const relOpp0 = buildMultiReleaseGrid(cols, rows, players, threat0Idx, obstacles, dt, bounds, scratch.relOpp, staticRel);
+      const oTail0 = threat0.body[threat0.body.length - 1];
+      const oCap0 = Math.min(cols * rows, Math.max(threat0.body.length * 2 + 12, 84));
+      rootOppArea = timeAwareFloodFill(cols, rows, threat0.body[0].x, threat0.body[0].y, relOpp0, oCap0, oTail0.y * cols + oTail0.x, true).count;
+    }
 
     let deathCost, killReward;
     if (isSurvival) {
@@ -2694,8 +2855,8 @@
     } else {
       const baseD = (myLoss + 2.5 + (isFFA ? myLoss * 0.4 : 0)) * 2000;
       const baseK = (oppLoss * (isFFA ? 0.9 : 1.0) + 2.5) * 2000;
-      const dMult = leadingLate ? 2.2 : (tLeftNum <= 10000 && leadMargin <= -6 ? 0.80 : 1.0);
-      const kMult = isFFA ? (oppIsKeyRival ? (trailingLate ? 1.45 : 1.12) : 0.65) : (trailingLate ? 1.30 : 1.0);
+      const dMult = uncatchableLead ? 3.2 : (leadingLate ? 2.2 : (tLeftNum <= 10000 && leadMargin <= -6 ? 0.78 : 1.0));
+      const kMult = isFFA ? (oppIsKeyRival ? (trailingLate ? 1.55 : 1.15) : 0.62) : (trailingLate ? 1.60 : 1.0);
       deathCost = baseD * dMult;
       killReward = baseK * kMult;
     }
@@ -2703,7 +2864,7 @@
     const modeCtx = {
       isSurvival, isFFA, livingN, bm, shrinkSoon: !!shrinkSoon, shrinkDelta: shrinkDelta || null, shrinkTicks,
       decaySoon: !!decaySoon, decayTicks, suddenDeath: !!suddenDeath, aliveCount: aliveN, staticRel,
-      leadMargin, oppIsKeyRival, leadingLate, trailingLate,
+      leadMargin, bestOtherOppLen, oppIsKeyRival, leadingLate, trailingLate, rootOppArea,
       deathCost, killReward,
       foodScale: survFood.foodScale,
       eatBonus: survFood.eatBonus,
@@ -2711,7 +2872,9 @@
       urgent: survFood.urgent
     };
 
-    const clashLimit = isSurvival ? (bm.area <= 260 ? 8 : 7) : (isFFA ? 6 : 7);
+    // In Timed FFA (3+ snakes), paranoid minimax at dist 5-6 vs non-rivals hands bystanders free apples;
+    // keep FFA Timed minimax razor-focused (dist <= 4, or <= 5 vs keyRival when trailing late).
+    const clashLimit = isSurvival ? (bm.area <= 260 ? 8 : 7) : (isFFA ? ((oppIsKeyRival && trailingLate) ? 5 : 4) : 7);
     const clashRange = threat0 && threat0.alive && threatDist <= clashLimit && me.invuln <= 400 && threat0.invuln <= 600;
     const eatValMe = isSurvival ? (modeCtx.avoidFood ? modeCtx.eatBonus : FOOD_PTS * modeCtx.foodScale) : (trailingLate ? FOOD_PTS * 1.35 : FOOD_PTS);
     const eatValOpp = isSurvival
@@ -2737,15 +2900,16 @@
       const oppPool = oppLegal.length ? oppLegal : [threat0.dir];
 
       let alpha = -Infinity;
-      const curWarnDepthC = shrinkSoon ? warnEdgeDepth(hx, hy, bm, shrinkDelta) : 0;
+      const curWarnDepthC = shrinkActive ? warnEdgeDepth(hx, hy, bm, shrinkDelta) : 0;
       for (let i = 0; i < 3; i++) {
         const md = myDirs[i];
         const nx = hx + md[0], ny = hy + md[1];
         if (outOfBounds(nx, ny, cols, rows, bounds) || lethalMe[ny * cols + nx]) continue;
-        const shrinkKill1 = !!(shrinkSoon && shrinkTicks <= 1 && isWarningEdge(nx, ny, bm, shrinkDelta));
-        const shrinkStepPen = shrinkSoon
-          ? (shrinkEdgePenalty(nx, ny, bm, shrinkDelta, true, shrinkTicks, deathCost, md)
-             - (curWarnDepthC > 0 && warnEdgeDepth(nx, ny, bm, shrinkDelta) < curWarnDepthC ? 4500 : 0))
+        const shrinkKill1 = !!(shrinkActive && shrinkTicks <= 1 && warnEdgeDepth(nx, ny, bm, shrinkDelta) > 0);
+        const oppPinRiskC = threatDist <= 6;
+        const shrinkStepPen = shrinkActive && shrinkTicks <= 60
+          ? (shrinkEdgePenalty(nx, ny, bm, shrinkDelta, true, shrinkTicks, deathCost, md, oppPinRiskC)
+             - (curWarnDepthC > 0 && shrinkTicks <= curWarnDepthC + 9 && warnEdgeDepth(nx, ny, bm, shrinkDelta) < curWarnDepthC ? 4500 : 0))
           : 0;
         const headOnEval0 = evalHeadOnValue(me, threat0, modeCtx, timeLeft);
         const cellDan = oppDangerAll[ny * cols + nx];
@@ -2765,19 +2929,25 @@
         let worstVal = Infinity;
         let avgSum = 0;
         let killLine = false;
+        let borderPinKill = false;
 
         for (let j = 0; j < oppPool.length; j++) {
           const sim1 = simulateApexStep(cols, rows, players, meIdx, threat0Idx, secIndices, md, oppPool[j], foods, obsGrid, dt, bounds, stepping);
+          const oppNextH1 = (!sim1.oDead && sim1.nextPlayers[threat0Idx] && sim1.nextPlayers[threat0Idx].alive) ? sim1.nextPlayers[threat0Idx].body[0] : null;
+          const shrinkKillOpp1 = !!(oppNextH1 && shrinkActive && shrinkTicks <= 1 && warnEdgeDepth(oppNextH1.x, oppNextH1.y, bm, shrinkDelta) > 0);
           let val;
           if (sim1.mHeadOn) {
             val = headOnEval0.val - secDangerPen;
             if (headOnEval0.killLine && secDangerPen === 0) killLine = true;
           } else if (sim1.mDead || shrinkKill1) {
             val = -deathCost;
-          } else if (sim1.oDead) {
+          } else if (sim1.oDead || shrinkKillOpp1) {
             const selfPen = postKillSelfPenalty(cols, rows, sim1.nextPlayers, meIdx, obstacles, dt, bounds, deathCost, staticRel);
             val = killReward + (sim1.mAte ? eatValMe : 0) - selfPen - shrinkStepPen - secDangerPen;
-            if (selfPen === 0 && !shrinkKill1 && secDangerPen === 0) killLine = true;
+            if (selfPen === 0 && !shrinkKill1 && secDangerPen === 0) {
+              killLine = true;
+              if (shrinkKillOpp1) borderPinKill = true;
+            }
           } else {
             const stepGain = (sim1.mAte ? eatValMe : 0) - (sim1.oAte ? eatValOpp : 0) - shrinkStepPen - closeHeadRiskPen - secDangerPen;
             val = stepGain + searchApexTree(
@@ -2794,26 +2964,27 @@
         const avgVal = avgSum / oppPool.length;
         const moveScore = worstVal <= -1000 ? worstVal : (worstVal * 0.92 + avgVal * 0.08);
         if (!bestMove || moveScore > bestMove.score) {
-          bestMove = { dir: md, score: moveScore, nx, ny, killLine };
+          const fldG = rootGoal ? rootFieldMap.get(rootGoal.y * cols + rootGoal.x) : null;
+          const dGoalStep = (fldG && fldG[ny * cols + nx] < 9000) ? (fldG[ny * cols + nx] + 1) : rootDMe;
+          bestMove = {
+            dir: md, score: moveScore, worstVal, nx, ny, killLine, borderPin: borderPinKill,
+            dMeGoal: dGoalStep, dOppGoal: rootDOpp, wantSprint: rootWantSprint
+          };
           if (worstVal > alpha) alpha = worstVal;
         }
       }
-      intent = (bestMove && bestMove.killLine) ? 'Cut-off kill' : (isSurvival && modeCtx.avoidFood ? 'Wall-off trap' : ((searchDepth + 1) + '-ply Minimax'));
+      intent = (bestMove && bestMove.borderPin) ? 'Border pin'
+        : ((bestMove && bestMove.killLine) ? 'Cut-off kill'
+        : (isSurvival && modeCtx.avoidFood ? 'Wall-off trap' : ((searchDepth + 1) + '-ply Minimax')));
     } else {
-      // Strategic routing: exact 3-food Bellman tour + board-normalized Voronoi squeeze + deliberate opponent restriction + time-aware safety
+      // Strategic routing: exact horizon-bounded 3-food Bellman tour + expiring-border snatch + chokepoint squeeze + time-aware safety
       const threatLikely = threat0Idx >= 0 ? predictSmartOppDir(cols, rows, players, threat0Idx, foods, obsGrid, dt, rootFieldMap, bounds, shrinkSoon, shrinkDelta) : [1, 0];
       const boardArea = Math.max(100, bm.area);
       const terrNorm = 900 / Math.max(400, cols * rows);
-      let maxOppLen = 0;
-      for (let i = 0; i < N; i++) {
-        if (i === meIdx) continue;
-        const l = players[i].alive ? players[i].body.length : players[i].nextLength;
-        if (l > maxOppLen) maxOppLen = l;
-      }
-      const endgameLead = !isSurvival && typeof timeLeft === 'number' && timeLeft < 10000 && me.body.length >= maxOppLen + 6;
-      const endgameTrail = !isSurvival && typeof timeLeft === 'number' && timeLeft < 20000 && me.body.length <= maxOppLen;
+      const endgameLead = uncatchableLead || (!isSurvival && tLeftNum < 10000 && leadMargin >= 6);
+      const endgameTrail = !isSurvival && tLeftNum < 20000 && leadMargin <= 0;
       const tightArena = isSurvival && boardArea <= 280;
-      const curWarnDepth = shrinkSoon ? warnEdgeDepth(hx, hy, bm, shrinkDelta) : 0;
+      const curWarnDepth = shrinkActive ? warnEdgeDepth(hx, hy, bm, shrinkDelta) : 0;
       const curStaticCap = Math.min(cols * rows, Math.max(me.body.length * 2 + 24, 140));
       const curStaticCount = (isSurvival || me.body.length >= 10)
         ? floodFill(cols, rows, hx, hy, lethalMe, curStaticCap, -1, false, true).count
@@ -2829,7 +3000,7 @@
           // Never discard a legal non-wall move completely (prevents falling through to unvalidated wall-suicide fallback!)
           const riskyScore = -deathCost * 1.15;
           if (!bestMove || riskyScore > bestMove.score) {
-            bestMove = { dir: md, score: riskyScore, nx, ny, area: 0, target: null, squeezing: false, lootStage: false };
+            bestMove = { dir: md, score: riskyScore, nx, ny, area: 0, target: null, squeezing: false, borderPin: false, lootStage: false, wantSprint: false };
           }
           continue;
         }
@@ -2848,12 +3019,13 @@
           : myFF;
 
         const nextDirs = relDirs(md);
-        let exits = 0, bestExit2 = 0, maxFollowStatic = 0;
+        let exits = 0, bestExit2 = 0, maxFollowStatic = 0, singleExitX = -1, singleExitY = -1;
         const crampedCheck = !staticFF.reachedTarget && staticFF.count < nextMe.body.length * 1.65;
         for (let k = 0; k < 3; k++) {
           const ex = nx + nextDirs[k][0], ey = ny + nextDirs[k][1];
           if (!outOfBounds(ex, ey, cols, rows, bounds) && relMe[ey * cols + ex] <= 1) {
             exits++;
+            singleExitX = ex; singleExitY = ey;
             let e2 = 0;
             for (let m = 0; m < 4; m++) {
               const e2x = ex + ORTHO[m][0], e2y = ey + ORTHO[m][1];
@@ -2882,9 +3054,9 @@
         } else if (myFF.count < Math.min(nextMe.body.length * 1.35, 36) && !myFF.reachedTarget) {
           score -= (isSurvival ? 2800 : 1100) + (36 - myFF.count) * (isSurvival ? 70 : 25);
         } else {
-          score += (staticFF.reachedTarget ? (tightArena || modeCtx.avoidFood ? 5400 : (isSurvival ? 2600 : 180)) : 0)
+          score += (staticFF.reachedTarget ? (tightArena || modeCtx.avoidFood || uncatchableLead ? 5400 : (isSurvival ? 2600 : 180)) : 0)
             + (myFF.reachedTarget ? (tightArena ? 950 : (isSurvival ? 380 : 55)) : 0)
-            + (isSurvival ? Math.min(staticFF.count, 90) * (tightArena || modeCtx.avoidFood ? 34 : 11) : 0);
+            + (isSurvival || uncatchableLead ? Math.min(staticFF.count, 90) * (tightArena || modeCtx.avoidFood ? 34 : 11) : 0);
         }
         // Articulation / chamber-split guard: avoid splitting open space into a smaller tail-less pocket!
         if (!staticFF.reachedTarget && curStaticCount >= 20 && staticFF.count < curStaticCount * 0.65) {
@@ -2897,30 +3069,53 @@
         if (exits === 0) score -= deathCost;
         else if (exits === 1 && bestExit2 === 0) score -= deathCost * 0.88;
         else if (exits === 1 && staticFF.count < 24 && !staticFF.reachedTarget) score -= isSurvival ? 2200 : 280;
+        // Corridor-exit vulnerability: entering a 1-exit bottleneck when an opponent can plug that sole exit!
+        if (exits === 1 && singleExitX >= 0 && !staticFF.reachedTarget && threat0 && threat0.alive && threat0.invuln <= dt * 2) {
+          const oh = threat0.body[0];
+          const dOppExit = manhattan(oh.x, oh.y, singleExitX, singleExitY);
+          if (dOppExit <= 4 && staticFF.count < nextMe.body.length * 2.2) {
+            score -= (5 - dOppExit) * (isSurvival ? 1200 : 550);
+          }
+        }
         const dCell = oppDangerAll[ny * cols + nx];
         if (dCell >= 2) score -= isSurvival ? (me.body.length <= 3 ? 28000 : 7500) : 2200;
         else if (dCell === 1) score -= isSurvival ? (me.body.length <= 3 ? 14000 : 3200) : 1100;
         if (oppConverge && oppConverge[ny * cols + nx] >= 2) {
           score -= (oppConverge[ny * cols + nx] - 1) * 1800;
         }
-        if (shrinkSoon) {
-          score -= shrinkEdgePenalty(nx, ny, bm, shrinkDelta, true, shrinkTicks, deathCost, md);
-          if (curWarnDepth > 0 && warnEdgeDepth(nx, ny, bm, shrinkDelta) < curWarnDepth) score += 4500;
+        if (shrinkActive && shrinkTicks <= 60) {
+          const oppPinRiskS = !!(threat0 && threat0.alive && manhattan(nx, ny, threat0.body[0].x, threat0.body[0].y) <= 6);
+          score -= shrinkEdgePenalty(nx, ny, bm, shrinkDelta, true, shrinkTicks, deathCost, md, oppPinRiskS);
+          if (curWarnDepth > 0 && shrinkTicks <= curWarnDepth + 9 && warnEdgeDepth(nx, ny, bm, shrinkDelta) < curWarnDepth) score += 4500;
         }
-        if (threat0 && threat0.alive && threatDist <= 7 && me.invuln <= dt * 2 && onLiveWall(nx, ny, bm)) {
+        if (threat0 && threat0.alive && threatDist <= 8 && me.invuln <= dt * 2) {
           const oh = threat0.body[0];
           const dCenterMe = Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy);
           const dCenterOpp = Math.abs(oh.x - bm.cx) + Math.abs(oh.y - bm.cy);
-          if (dCenterOpp + 1 < dCenterMe) score -= isSurvival ? 380 : 180;
+          const meEdge = Math.min(nx - bm.minX, bm.maxX - nx, ny - bm.minY, bm.maxY - ny);
+          const oppEdge = Math.min(oh.x - bm.minX, bm.maxX - oh.x, oh.y - bm.minY, bm.maxY - oh.y);
+          if (meEdge <= 1 && dCenterOpp + 1 < dCenterMe) {
+            score -= isSurvival ? 480 : 220;
+          } else if (oppEdge <= 1 && dCenterMe + 1 < dCenterOpp) {
+            const aheadDot = (nx - oh.x) * threat0.dir[0] + (ny - oh.y) * threat0.dir[1];
+            if (aheadDot >= 0) score += isSurvival ? 420 : 180;
+          }
         }
 
         const allLost = tour.topFoods.length > 0 && tour.topFoods[0].pWin < 0.35;
-        // Deliberate opponent wall-off & restriction in Survival, nearby Timed approaches, and Timed allLost cut-offs
-        let squeezing = false, lootStage = false;
-        if (threat0Idx >= 0 && ((isSurvival && threatDist <= 16) || (!isSurvival && threatDist <= (allLost ? 14 : 10)))) {
-          const rest = evalOppRestriction(cols, rows, sim.nextPlayers, threat0Idx, obstacles, dt, bounds, killReward, isSurvival, staticRel);
-          score += isSurvival ? rest.score : rest.score * (allLost ? 0.72 : 0.55);
-          if (rest.trapped || rest.oppArea < (isSurvival ? 24 : 16)) squeezing = true;
+        // Deliberate opponent wall-off, chokepoint delta-cut & border-pin restriction
+        // In Timed FFA, only invest moves restricting the key rival (or when all apples are lost), never random bystanders!
+        let squeezing = false, borderPin = false, lootStage = false;
+        const doRestrict = threat0Idx >= 0 && (
+          (isSurvival && threatDist <= 16) ||
+          (!isSurvival && !isFFA && threatDist <= (allLost ? 14 : 10)) ||
+          (!isSurvival && isFFA && (oppIsKeyRival || allLost) && threatDist <= (allLost ? 10 : 7))
+        );
+        if (doRestrict) {
+          const rest = evalOppRestriction(cols, rows, sim.nextPlayers, threat0Idx, obstacles, dt, bounds, killReward, isSurvival, staticRel, rootOppArea, bm, shrinkDelta, shrinkTicks);
+          score += isSurvival ? rest.score : rest.score * (isFFA ? 0.42 : (allLost ? 0.78 : 0.58));
+          if (rest.borderPin) borderPin = true;
+          if (rest.trapped || rest.oppArea < (isSurvival ? 24 : 16) || (rootOppArea > 26 && rest.oppArea < rootOppArea * 0.65)) squeezing = true;
         }
         if (dyingTargets.length && !modeCtx.avoidFood && myFF.count >= nextMe.body.length && !oppDangerAll[ny * cols + nx]) {
           let bestLoot = 0;
@@ -2945,21 +3140,27 @@
           if (livingN <= 2) {
             score += (vor.myTerr - vor.oppTerr) * terrNorm * survTerrMult;
           } else {
-            const aliveN = Math.max(2, players.reduce((a, p) => a + (p.alive ? 1 : 0), 0));
-            score += (vor.myTerr * 1.4 - vor.oppTerr * (1 / Math.max(1, aliveN - 1))) * terrNorm * survTerrMult;
+            const aliveN2 = Math.max(2, players.reduce((a, p) => a + (p.alive ? 1 : 0), 0));
+            score += (vor.myTerr * 1.4 - vor.oppTerr * (1 / Math.max(1, aliveN2 - 1))) * terrNorm * survTerrMult;
           }
           if (modeCtx.avoidFood) {
             if (sim.mAte) score += modeCtx.eatBonus;
-            // In Space coil, keep a clean tail-chasing orbit instead of spiraling inward onto a single center cell!
+            // In Space coil, keep a clean tail-chasing orbit AND guard Voronoi ownership of existing food so rival can't eat for free!
             const dTail = manhattan(nx, ny, myTail.x, myTail.y);
             if (staticFF.reachedTarget) score -= dTail * 18;
+            if (sim.nextFoods.length && oppMinLen > 0) {
+              const gf = sim.nextFoods[0];
+              const gfi = gf.y * cols + gf.x;
+              if (vor.distMe[gfi] < vor.distOpp[gfi]) score += 320;
+            }
           } else {
             const ateDenyMult = (sim.mAte && denyMap) ? (denyMap.get(ny * cols + nx) || 1.0) : 1.0;
-            score += ((sim.mAte ? FOOD_PTS * ateDenyMult : 0) + GAMMA * (tour.bestVal + tour.secondarySum)) * modeCtx.foodScale;
+            const ateExpMult = (sim.mAte && shrinkActive && shrinkTicks <= 75 && warnEdgeDepth(nx, ny, bm, shrinkDelta) > 0) ? 1.32 : 1.0;
+            score += ((sim.mAte ? FOOD_PTS * ateDenyMult * ateExpMult : 0) + GAMMA * (tour.bestVal + tour.secondarySum)) * modeCtx.foodScale;
           }
-          score -= (Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy)) * (shrinkSoon ? 22 : (tightArena ? 6 : 4));
+          score -= (Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy)) * (shrinkSoon && shrinkTicks <= 15 ? 18 : (tightArena ? 6 : 4));
         } else {
-          const foodW = endgameLead ? 0.65 : (endgameTrail ? 1.25 : 1.0);
+          const foodW = uncatchableLead ? 0.25 : (endgameLead ? 0.65 : (endgameTrail ? 1.28 : 1.0));
           if (N === 2) {
             const terrW = terrNorm * (endgameLead ? 2.6 : (allLost ? 2.4 : 1.25));
             score += (vor.myTerr - vor.oppTerr) * terrW;
@@ -2969,7 +3170,7 @@
             score += vor.myTerr * terrW;
           }
           score += ((sim.mAte ? FOOD_PTS : 0) + GAMMA * (tour.bestVal + tour.secondarySum)) * foodW;
-          score -= (Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy)) * (allLost || shrinkSoon ? 3.0 : 0.9);
+          score -= (Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy)) * (allLost ? 3.0 : 0.9);
         }
 
         if (!bestMove || score > bestMove.score) {
@@ -2978,12 +3179,15 @@
             target: modeCtx.avoidFood ? null : tour.bestTarget,
             dMeGoal: tour.bestDMe < 9000 ? (tour.bestDMe + 1) : 999,
             dOppGoal: tour.bestDOpp < 9000 ? (tour.bestDOpp + 1) : 999,
-            squeezing, lootStage
+            wantSprint: tour.bestWantSprint,
+            squeezing, borderPin, lootStage
           };
         }
       }
       if (isSurvival && modeCtx.urgent) intent = 'Hunger rush';
+      else if (bestMove && bestMove.borderPin) intent = 'Border pin';
       else if (bestMove && bestMove.target && denyMap && denyMap.has(bestMove.target.y * cols + bestMove.target.x)) intent = 'Starve deny';
+      else if (bestMove && bestMove.target && shrinkActive && shrinkTicks <= 55 && warnEdgeDepth(bestMove.target.x, bestMove.target.y, bm, shrinkDelta) > 0) intent = 'Rim snatch';
       else if (bestMove && bestMove.squeezing) intent = 'Zone squeeze';
       else if (bestMove && bestMove.lootStage) intent = 'Loot stage';
       else if (isSurvival && modeCtx.avoidFood) intent = 'Space coil';
@@ -3007,40 +3211,43 @@
       return { dir: me.dir, sprint: false, intent: 'Trapped', debug: { head: me.body[0] } };
     }
 
-    // Joint Optimal Sprint Decision (exact cached Voronoi distances — never aliased scratch buffers!)
+    // Joint Optimal Sprint Decision (exact cached Voronoi & Bellman tour — never aliased scratch buffers!)
     let optSprint = false;
     if (myLenNow >= sprintMinLen && intent !== 'Space coil' && intent !== 'Endgame lock') {
-      const onWarn = !!(shrinkSoon && isWarningEdge(hx, hy, bm, shrinkDelta));
+      const curWarnD = shrinkActive ? warnEdgeDepth(hx, hy, bm, shrinkDelta) : 0;
+      const onUrgentWarn = curWarnD > 0 && shrinkTicks <= curWarnD + 8;
       const cramped = bestMove.staticArea !== undefined && bestMove.staticArea < myLenNow * 1.25;
       const dMeGoal = (bestMove.dMeGoal !== undefined && bestMove.dMeGoal < 9000) ? bestMove.dMeGoal : rootDMe;
       const dOppGoal = (bestMove.dOppGoal !== undefined && bestMove.dOppGoal < 9000) ? bestMove.dOppGoal : rootDOpp;
       const oppNearSprinting = !!(threat0 && threat0.alive && threat0.sprinting && threatDist <= 14);
       const dOppEff = oppNearSprinting && dOppGoal < 9000 ? Math.ceil(dOppGoal / 1.5) : dOppGoal;
 
-      if (onWarn && shrinkTicks <= 14) {
+      if (onUrgentWarn) {
         optSprint = true;
-      } else if (intent === 'Cut-off kill') {
+      } else if (intent === 'Cut-off kill' || intent === 'Border pin') {
         optSprint = true;
       } else if (isSurvival && myLenNow <= 4 && decaySoon && dMeGoal >= 2 && dMeGoal <= 7) {
         optSprint = true;
       } else if (!cramped && !burnNearFloor) {
+        const tourWantsSprint = !!(bestMove.wantSprint || rootWantSprint);
+        const chokeEscape = !!(clashRange && bestMove.worstVal !== undefined && bestMove.worstVal < (isSurvival ? -1200 : -4500) && threatDist <= 4 && myLenNow >= (isSurvival ? 6 : 5));
         if (isSurvival) {
-          // Bloat-shedding tactical squeeze: when oversized in Survival, burning 1 length to squeeze rival is strictly net-positive!
+          // Bloat-shedding tactical squeeze, rim snatch, starvation denial, contested steal, or choke escape
           const bloatSqueeze = myLenNow >= 18 && (intent === 'Zone squeeze' || (threat0 && threatDist <= 8));
           const starveSteal = intent === 'Starve deny' && dMeGoal >= 2 && dMeGoal <= 14 && dMeGoal >= dOppEff && Math.ceil(dMeGoal / 1.5) <= dOppEff;
           const contestedSurv = myLenNow >= 6 && dMeGoal >= 2 && dMeGoal <= 14 && dMeGoal >= dOppEff && Math.ceil(dMeGoal / 1.5) < dOppEff;
-          if (bloatSqueeze || starveSteal || contestedSurv || (intent === 'Zone squeeze' && myLenNow >= 10)) optSprint = true;
+          if (tourWantsSprint || chokeEscape || bloatSqueeze || starveSteal || contestedSurv || (intent === 'Zone squeeze' && myLenNow >= 10)) optSprint = true;
         } else {
           // Timed exact marginal theorem: uncontested sprinting loses -0.105 len/cell; ONLY sprint to:
-          // 1) Beat the 0:00 buzzer (walking misses 0:00 while 1.5x eats +2 before 0:00)
+          // 1) Beat the 0:00 buzzer (1-food or 2-food tour via bestMove.wantSprint)
           const buzzerSteal = tLeftNum <= 15000 && dMeGoal >= 2 && dMeGoal <= 14 &&
             (dMeGoal * dt > tLeftNum - 120) && ((dMeGoal / 1.5) * dt < tLeftNum - 80);
           // 2) Flip a strictly lost/tied contested apple into a clean steal (+4 - D/8 swing > 0)
-          const contestedTimed = myLenNow >= 5 && dMeGoal >= 2 && dMeGoal <= 14 &&
+          const contestedTimed = myLenNow >= 5 && dMeGoal >= 2 && dMeGoal <= (isFFA ? 10 : 12) &&
             dMeGoal >= dOppEff && Math.ceil(dMeGoal / 1.5) < dOppEff;
-          // 3) Seal a trap on the key rival
+          // 3) Seal a trap on the key rival or escape an encirclement
           const squeezeTimed = intent === 'Zone squeeze' && myLenNow >= 10 && oppIsKeyRival;
-          if (buzzerSteal || contestedTimed || squeezeTimed) optSprint = true;
+          if (tourWantsSprint || buzzerSteal || contestedTimed || squeezeTimed || chokeEscape) optSprint = true;
         }
       }
     }
@@ -3063,19 +3270,16 @@
     };
   }
 
-  // Skill-graded 1.5× sprint decision (burns -1 length every 8 sprinting steps, stops at length 3, no drops).
+  // Skill-graded 1.5× sprint decision for Novice / Skilled / Master (Optimal computes joint sprint inside chooseMultiOptimal).
   function decideMultiSprint(engineId, state, meIdx, res) {
     const me = state.players[meIdx];
     const minLen = state.sprintMinLen || 4;
-    const burnSteps = state.sprintBurnSteps || 8;
     if (!me || !me.alive || me.body.length < minLen || !res || res.intent === 'Trapped') return false;
     const len = me.body.length;
     const hx = me.body[0].x, hy = me.body[0].y;
     const isSurvival = state.mode === 'survival';
     const bm = getLiveBoundsMetrics(state.cols, state.rows, state.bounds);
     const onWarn = !!(state.shrinkSoon && isWarningEdge(hx, hy, bm, state.shrinkDelta));
-    const dt = state.stepMs || 100;
-    const shrinkTicks = (state.shrinkSoon && typeof state.shrinkLeft === 'number' && state.shrinkLeft > 0) ? Math.ceil(state.shrinkLeft / dt) : (state.shrinkSoon ? 10 : 999);
 
     // Nearest food & closest opponent distance to that food
     let dMe = 999, dOpp = 999;
@@ -3106,7 +3310,8 @@
     if (engineId === 'medium') {
       if (onWarn && len >= minLen) return true;
       if (isSurvival && len <= 4 && state.decaySoon && dMe >= 2 && dMe <= 7) return true;
-      if (len >= 7 && dMe >= 2 && dMe <= 10 && dOpp <= dMe + 4 && dOpp >= Math.ceil(dMe / 1.5) - 1) return true;
+      // Only sprint on genuinely close races (never burn length on uncontested apples!)
+      if (len >= 7 && dMe >= 2 && dMe <= 10 && dOpp <= dMe + 1 && Math.ceil(dMe / 1.5) < dOpp) return true;
       return false;
     }
 
@@ -3115,36 +3320,8 @@
       if (isSurvival && len <= 4 && state.decaySoon && dMe >= 2 && dMe <= 7) return true;
       if (isSurvival && len <= 4) return false;
       if (res.intent === 'Cut-off block' && len >= 6) return true;
-      if (res.intent === 'Food deny' && len >= 6 && dMe <= 12) return true;
-      if (len >= 6 && dMe >= 2 && dMe <= 12 && dOpp <= dMe + 3 && dOpp >= Math.ceil(dMe / 1.5) - 1) return true;
-      return false;
-    }
-
-    if (engineId === 'optimal') {
-      const intent = res.intent || '';
-      if (intent === 'Space coil' || intent === 'Endgame lock' || intent === 'Shield landing') return false;
-      // Emergency / forced-win overrides even across crash-life boundaries
-      if (onWarn && shrinkTicks <= 14) return true;
-      if (intent === 'Cut-off kill') return true;
-      if (isSurvival && len <= 4 && state.decaySoon && dMe >= 2 && dMe <= 6) return true;
-      // Protect Survival power-of-2 crash-life thresholds (4 -> 3 is 1-hit lethal; 8 -> 7 loses 3rd life)
-      const burnNear = (me.sprintBurn || 0) >= burnSteps - 2;
-      if (isSurvival && (len <= 4 || (len === 8 && burnNear))) return false;
-      if (intent === 'Starve deny' && len >= 6 && dMe <= 14) return true;
-      if (intent === 'Zone squeeze' && len >= 6) return true;
-      if (intent === 'Shield rush' && len >= (isSurvival ? 8 : 6) && dMe <= 14) return true;
-      // Contested food steal: spending ~0.5-1 length to flip a contested apple (+2) yields net +3..+4 swing
-      if (len >= (isSurvival ? 6 : 5) && dMe >= 2 && dMe <= 14 && dOpp <= dMe + 2 && dOpp >= Math.ceil(dMe / 1.5) - 1) return true;
-      // Timed final-15s sprint when trailing or close to maximize final apples before 0:00
-      if (!isSurvival && typeof state.timeLeft === 'number' && state.timeLeft <= 15000 && len >= 6 && dMe >= 2 && dMe <= 12) {
-        let bestOpp = 0;
-        for (let i = 0; i < state.players.length; i++) {
-          if (i === meIdx) continue;
-          const l = state.players[i].alive ? state.players[i].body.length : (state.players[i].nextLength || 2);
-          if (l > bestOpp) bestOpp = l;
-        }
-        if (len <= bestOpp + 2) return true;
-      }
+      if (res.intent === 'Food deny' && len >= 6 && dMe <= 12 && dOpp <= dMe + 1) return true;
+      if (len >= 6 && dMe >= 2 && dMe <= 12 && dOpp <= dMe && Math.ceil(dMe / 1.5) < dOpp) return true;
       return false;
     }
 
@@ -3736,7 +3913,7 @@
 
       const bounds = liveB();
       const shrinkSoon = canShrink() && shrinkLeft > 0 && shrinkLeft <= 3000;
-      const shrinkDelta = shrinkSoon ? nextShrinkDelta() : null;
+      const shrinkDelta = canShrink() ? nextShrinkDelta() : null;
       const dc = curDecayCfg();
       const decaySoon = !!(dc && decayPhase === 'active' && decayLeft <= Math.min(3500, dc.interval * 0.65));
 
