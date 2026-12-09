@@ -65,7 +65,7 @@
   const DECAY_MIGRATE = { easy: 'slow', normal: 'steady', hard: 'fast' };
   const SHRINK_START_MS = 30000, SHRINK_INTERVAL_MS = 15000, SHRINK_WARN_MS = 3000, MIN_ARENA = 10;
   const COUNTDOWN_MS = 3000, RESPAWN_MS = 3000, INVULN_MS = 2000;
-  const START_LENGTH = 2, GROWTH = 2, FOOD_DELAY = [2000,5000], FOOD_SD_DELAY = [4000,5500];
+  const START_LENGTH = 2, GROWTH = 2, FOOD_DELAY = [1800,4200], FOOD_SD_DELAY = [4000,5500];
   const SPRINT_MIN_LEN = 4, SPRINT_BURN_STEPS = 8;
   const SPRINT_P1_CODES = new Set(['ShiftLeft']);
   const SPRINT_P2_CODES = new Set(['AltRight', 'Slash', 'Numpad0']);
@@ -434,12 +434,31 @@
       movePhase:0, sprinting:false, aiSprint:false, sprintBurn:0 };
   }
 
-  function maxFoodsFor(n) { return n <= 2 ? 4 : Math.min(14, n + 2); }
-  function foodSpawnChance(count, n) {
-    if (n <= 2) return [1, .75, .45, .2, 0][count] || 0;
-    const maxF = maxFoodsFor(n);
-    if (count >= maxF) return 0;
-    return Math.max(0.15, 1 - count / maxF);
+  function foodBudget() {
+    if (isSuddenDeath()) return { min: 0, max: 1, activeN: 1 };
+    let activeN = players.length;
+    if (isSurvival()) {
+      activeN = 0;
+      for (let i = 0; i < players.length; i++) if (!players[i].eliminated) activeN++;
+      if (activeN < 1) activeN = 1;
+    }
+    const b = liveBounds();
+    const liveArea = Math.max(1, (b.maxX - b.minX + 1) * (b.maxY - b.minY + 1));
+    let used = 0;
+    for (let i = 0; i < players.length; i++) if (players[i].alive) used += players[i].body.length;
+    for (let i = 0; i < obstacles.length; i++) used += obstacles[i].cells.length;
+    const openCells = Math.max(0, liveArea - used);
+    const snakeMax = activeN <= 2 ? 4 : Math.min(14, activeN + 2);
+    const openMax = Math.max(1, Math.floor(openCells / 60));
+    const max = Math.max(1, Math.min(snakeMax, openMax));
+    const snakeMin = Math.max(1, Math.floor((activeN + 1) / 2));
+    const min = Math.max(1, Math.min(snakeMin, Math.ceil(max * 0.55)));
+    return { min, max, activeN };
+  }
+  function foodSpawnChance(count, min, max) {
+    if (count >= max) return 0;
+    if (count < min) return 1;
+    return Math.max(0.15, (max - count) / (max - min + 1));
   }
 
   function reset() {
@@ -494,7 +513,8 @@
     decayPhase = dp ? 'grace' : 'off';
     decayLeft = dp ? dp.grace : 0;
     nextOutRank = N;
-    const initFoods = Math.min(N, maxFoodsFor(N));
+    const fb0 = foodBudget();
+    const initFoods = Math.min(fb0.max, Math.max(fb0.min, Math.round(fb0.activeN * 0.65)));
     for (let k = 0; k < initFoods; k++) spawnFood();
     nextObstacle = obstacleCount ? 1000 : Infinity;
     nextFoodIn = rollFoodDelay();
@@ -698,8 +718,17 @@
   }
   function startCountdown() { countdownLeft = COUNTDOWN_MS; lastCountSecond = 0; setState('countdown'); }
 
-  const rollFoodDelay = () => FOOD_DELAY[0]+Math.random()*(FOOD_DELAY[1]-FOOD_DELAY[0]);
-  function spawnFood() { const f = chooseFood(); if (f) foods.push(f); }
+  function rollFoodDelay() {
+    if (isSuddenDeath()) return randomBetween(FOOD_SD_DELAY[0], FOOD_SD_DELAY[1]);
+    const { activeN } = foodBudget();
+    const scale = (2 / Math.max(2, activeN)) * (START_SPEED / currentSpeed());
+    return randomBetween(FOOD_DELAY[0] * scale, FOOD_DELAY[1] * scale);
+  }
+  function spawnFood() { const f = chooseFood(); if (!f) return false; foods.push(f); return true; }
+  function ensureMinFoods() {
+    const { min } = foodBudget();
+    while (foods.length < min) { if (!spawnFood()) break; }
+  }
 
   function chooseFood() {
     occGrid.fill(0);
@@ -799,6 +828,11 @@
   }
   function dropCorpseFood(body, count) {
     if (count <= 0 || players.length <= 2 || isSuddenDeath()) return 0;
+    const { max } = foodBudget();
+    const hardCap = max + (max <= 4 ? 1 : 0);
+    const room = Math.max(0, hardCap - foods.length);
+    if (room <= 0) return 0;
+    const capped = Math.min(count, room);
     const taken = new Set();
     for (const q of players) {
       if (q.alive) q.body.forEach(c => taken.add(cellKey(c.x, c.y)));
@@ -815,7 +849,7 @@
       spots.push(c);
     }
     if (!spots.length) return 0;
-    const n = Math.min(count, spots.length);
+    const n = Math.min(capped, spots.length);
     for (let k = 0; k < n; k++) {
       const idx = n === 1 ? 0 : Math.floor((k * (spots.length - 1)) / (n - 1));
       const c = spots[idx];
@@ -867,7 +901,7 @@
     p.respawnIn = RESPAWN_MS;
     p.lastLoss = loss;
     p.nextLength = Math.max(START_LENGTH, p.body.length - loss);
-    return loss >= GROWTH ? Math.floor(loss / GROWTH) : 0;
+    return loss >= GROWTH ? Math.min(4, Math.floor(loss / GROWTH)) : 0;
   }
 
   function applyGlobalDecay() {
@@ -935,7 +969,7 @@
     if (anyDeath) audio.end();
     else audio.shrinkClose();
     for (const d of corpseDrops) dropCorpseFood(d.body, d.count);
-    if (!foods.length && !isSuddenDeath()) spawnFood();
+    if (!isSuddenDeath()) ensureMinFoods();
     for (const p of players) {
       if (!p.alive && !p.eliminated && (!p.plan || isPlanOverlapping(p))) planRespawn(p);
     }
@@ -1075,7 +1109,7 @@
     if (anyDeath) audio.end();
     if (eaten.size) foods = foods.filter((_, idx) => !eaten.has(idx));
     for (const d of corpseDrops) dropCorpseFood(d.body, d.count);
-    if (!foods.length && !isSuddenDeath()) spawnFood();
+    if (!isSuddenDeath()) ensureMinFoods();
     for (const p of players) if (!p.alive && !p.eliminated && !p.plan) planRespawn(p);
     checkSurvivalEnd();
 
@@ -1285,6 +1319,7 @@
           suddenDeathStart = matchTime;
           if (decayPhase === 'off') { decayPhase = 'active'; decayLeft = 6000; }
           if (foods.length > 1) foods.length = 1;
+          else if (!foods.length) nextFoodIn = Math.min(nextFoodIn, randomBetween(1500, 2500));
           if (!reducedMotion) shrinkFlashMs = Math.max(shrinkFlashMs, 520);
           audio.suddenDeath();
         }
@@ -1295,8 +1330,9 @@
             nextFoodIn = randomBetween(FOOD_SD_DELAY[0], FOOD_SD_DELAY[1]);
             if (foods.length < 1) spawnFood();
           } else {
+            const fb = foodBudget();
             nextFoodIn = rollFoodDelay();
-            if (Math.random() < foodSpawnChance(foods.length, players.length)) spawnFood();
+            if (Math.random() < foodSpawnChance(foods.length, fb.min, fb.max)) spawnFood();
           }
         }
         const stepping = new Uint8Array(players.length);

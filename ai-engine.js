@@ -3598,20 +3598,43 @@
       }
     }
 
-    const maxFoods = N <= 2 ? 4 : Math.min(14, N + 2);
+    const foodBudget = () => {
+      const liveArea = c * r;
+      let used = obsSet.size;
+      for (let i = 0; i < N; i++) if (players[i].alive) used += players[i].body.length;
+      const openCells = Math.max(0, liveArea - used);
+      const snakeMax = N <= 2 ? 4 : Math.min(14, N + 2);
+      const openMax = Math.max(1, Math.floor(openCells / 60));
+      const max = Math.max(1, Math.min(snakeMax, openMax));
+      const snakeMin = Math.max(1, Math.floor((N + 1) / 2));
+      const min = Math.max(1, Math.min(snakeMin, Math.ceil(max * 0.55)));
+      return { min, max };
+    };
     let foods = [];
     const spawnF = () => {
       const taken = new Set(obsSet);
       foods.forEach(f => taken.add(f.x + ',' + f.y));
       players.forEach(p => { if (p.alive) p.body.forEach(pt => taken.add(pt.x + ',' + pt.y)); });
       const nf = randomFreeCell(c, r, taken);
-      if (nf) foods.push(nf);
+      if (!nf) return false;
+      foods.push(nf);
+      return true;
     };
-    for (let k = 0; k < Math.min(N, maxFoods); k++) spawnF();
+    const ensureMinF = () => {
+      const { min } = foodBudget();
+      while (foods.length < min) { if (!spawnF()) break; }
+    };
+    const fb0 = foodBudget();
+    const initF = Math.min(fb0.max, Math.max(fb0.min, Math.round(N * 0.65)));
+    for (let k = 0; k < initF; k++) spawnF();
 
     const SPRINT_MIN = 4, SPRINT_BURN = 8;
     const totalSubTicks = totalTicks * 3;
-    let nextFood = 75;
+    const rollNextFood = () => {
+      const scale = 2 / Math.max(2, N);
+      return Math.max(6, Math.round((54 + Math.random() * 72) * scale));
+    };
+    let nextFood = rollNextFood();
     const deaths = new Array(N).fill(0);
     const latSum = new Array(N).fill(0), latCnt = new Array(N).fill(0);
 
@@ -3619,8 +3642,10 @@
       const timeLeft = Math.round(((totalSubTicks - st) * 100) / 3);
       nextFood--;
       if (nextFood <= 0) {
-        nextFood = 60 + Math.floor(Math.random() * 84);
-        if (foods.length < maxFoods && Math.random() < (1 - foods.length / maxFoods)) spawnF();
+        const fb = foodBudget();
+        nextFood = rollNextFood();
+        const chance = foods.length >= fb.max ? 0 : (foods.length < fb.min ? 1 : Math.max(0.15, (fb.max - foods.length) / (fb.max - fb.min + 1)));
+        if (Math.random() < chance) spawnF();
       }
 
       const stepping = new Uint8Array(N);
@@ -3689,7 +3714,7 @@
             p.alive = false; p.respawnIn = 3000;
             p.movePhase = 0; p.sprinting = false; p.aiSprint = false; p.sprintBurn = 0;
             p.nextLength = Math.max(2, p.body.length - rawLoss);
-            if (N >= 3 && rawLoss >= 2) corpseDrops.push({ body: oldBody, count: Math.floor(rawLoss / 2) });
+            if (N >= 3 && rawLoss >= 2) corpseDrops.push({ body: oldBody, count: Math.min(4, Math.floor(rawLoss / 2)) });
           } else {
             p.body.unshift(a.head);
             if (a.eating >= 0 && !eatenIndices.has(a.eating)) {
@@ -3710,10 +3735,14 @@
         }
         if (eatenIndices.size) foods = foods.filter((_, idx) => !eatenIndices.has(idx));
         if (corpseDrops.length) {
+          const { max } = foodBudget();
+          const hardCap = max + (max <= 4 ? 1 : 0);
           const taken = new Set(obsSet);
           for (const q of players) if (q.alive) for (const pt of q.body) taken.add(pt.x + ',' + pt.y);
           for (const f of foods) taken.add(f.x + ',' + f.y);
           for (const d of corpseDrops) {
+            const room = Math.max(0, hardCap - foods.length);
+            if (room <= 0) break;
             const seen = new Set(), spots = [];
             for (const pt of d.body) {
               if (pt.x < 0 || pt.x >= c || pt.y < 0 || pt.y >= r) continue;
@@ -3721,7 +3750,7 @@
               if (seen.has(k) || taken.has(k)) continue;
               seen.add(k); spots.push(pt);
             }
-            const n = Math.min(d.count, spots.length);
+            const n = Math.min(d.count, room, spots.length);
             for (let k = 0; k < n; k++) {
               const idx = n === 1 ? 0 : Math.floor((k * (spots.length - 1)) / (n - 1));
               const pt = spots[idx];
@@ -3730,7 +3759,7 @@
             }
           }
         }
-        if (!foods.length) spawnF();
+        ensureMinF();
       }
 
       const subDt = 100 / 3;
@@ -3959,7 +3988,23 @@
       return null;
     };
 
-    const maxFoods = N <= 2 ? 4 : Math.min(14, N + 2);
+    const foodBudget = () => {
+      if (sdStart >= 0) return { min: 0, max: 1, activeN: 1 };
+      let activeN = 0;
+      for (let i = 0; i < N; i++) if (!players[i].eliminated) activeN++;
+      if (activeN < 1) activeN = 1;
+      const b = liveB();
+      const liveArea = Math.max(1, (b.maxX - b.minX + 1) * (b.maxY - b.minY + 1));
+      let used = obsSet.size;
+      for (let i = 0; i < N; i++) if (players[i].alive) used += players[i].body.length;
+      const openCells = Math.max(0, liveArea - used);
+      const snakeMax = activeN <= 2 ? 4 : Math.min(14, activeN + 2);
+      const openMax = Math.max(1, Math.floor(openCells / 60));
+      const max = Math.max(1, Math.min(snakeMax, openMax));
+      const snakeMin = Math.max(1, Math.floor((activeN + 1) / 2));
+      const min = Math.max(1, Math.min(snakeMin, Math.ceil(max * 0.55)));
+      return { min, max, activeN };
+    };
     let foods = [];
     const randFreeLive = (taken) => {
       const free = [];
@@ -3975,17 +4020,37 @@
       foods.forEach(f => taken.add(f.x + ',' + f.y));
       players.forEach(p => { if (p.alive) p.body.forEach(pt => taken.add(pt.x + ',' + pt.y)); });
       const nf = randFreeLive(taken);
-      if (nf) foods.push(nf);
+      if (!nf) return false;
+      foods.push(nf);
+      return true;
     };
-    for (let k = 0; k < Math.min(N, maxFoods); k++) spawnF();
+    const ensureMinF = () => {
+      if (sdStart >= 0) return;
+      const { min } = foodBudget();
+      while (foods.length < min) { if (!spawnF()) break; }
+    };
+    const fb0 = foodBudget();
+    const initF = Math.min(fb0.max, Math.max(fb0.min, Math.round(fb0.activeN * 0.65)));
+    for (let k = 0; k < initF; k++) spawnF();
 
-    let nextFoodMs = 3000;
+    const rollFoodMs = (spd) => {
+      if (sdStart >= 0) return 4000 + Math.random() * 1500;
+      const { activeN } = foodBudget();
+      const scale = (2 / Math.max(2, activeN)) * (10 / (spd || 10));
+      return (1800 + Math.random() * 2400) * scale;
+    };
+    let nextFoodMs = rollFoodMs(10);
     const deaths = new Array(N).fill(0);
     const survMs = new Array(N).fill(-1);
     const latSum = new Array(N).fill(0), latCnt = new Array(N).fill(0);
 
     const dropLoot = (body, cnt) => {
       if (N <= 2 || cnt <= 0 || sdStart >= 0) return;
+      const { max } = foodBudget();
+      const hardCap = max + (max <= 4 ? 1 : 0);
+      const room = Math.max(0, hardCap - foods.length);
+      if (room <= 0) return;
+      const capped = Math.min(cnt, room);
       const taken = new Set(obsSet);
       foods.forEach(f => taken.add(f.x + ',' + f.y));
       players.forEach(p => { if (p.alive) p.body.forEach(pt => taken.add(pt.x + ',' + pt.y)); });
@@ -3996,7 +4061,7 @@
         if (seen.has(k) || taken.has(k)) continue;
         seen.add(k); spots.push(pt);
       }
-      const n = Math.min(cnt, spots.length);
+      const n = Math.min(capped, spots.length);
       for (let k = 0; k < n; k++) {
         const idx = n === 1 ? 0 : Math.floor((k * (spots.length - 1)) / (n - 1));
         foods.push({ x: spots[idx].x, y: spots[idx].y, drop: true });
@@ -4038,6 +4103,7 @@
         sdStart = matchTime;
         if (decayPhase === 'off') { decayPhase = 'active'; decayLeft = 6000; }
         if (foods.length > 1) foods.length = 1;
+        else if (!foods.length) nextFoodMs = Math.min(nextFoodMs, 1500 + Math.random() * 1000);
       }
 
       const bounds = liveB();
@@ -4052,8 +4118,10 @@
           nextFoodMs = 4000 + Math.random() * 1500;
           if (foods.length < 1) spawnF();
         } else {
-          nextFoodMs = 2000 + Math.random() * 3000;
-          if (foods.length < maxFoods && Math.random() < (1 - foods.length / maxFoods)) spawnF();
+          const fb = foodBudget();
+          nextFoodMs = rollFoodMs(spd);
+          const chance = foods.length >= fb.max ? 0 : (foods.length < fb.min ? 1 : Math.max(0.15, (fb.max - foods.length) / (fb.max - fb.min + 1)));
+          if (Math.random() < chance) spawnF();
         }
       }
 
@@ -4132,7 +4200,7 @@
           }
         }
         if (eatenIndices.size) foods = foods.filter((_, idx) => !eatenIndices.has(idx));
-        if (!foods.length && sdStart < 0) spawnF();
+        ensureMinF();
       }
 
       // Global Decay pulse
@@ -4164,7 +4232,7 @@
           for (let i = 0; i < N; i++) {
             if (players[i].alive && !inLive(players[i].body[0].x, players[i].body[0].y)) killP(players[i], i, false);
           }
-          if (!foods.length && sdStart < 0) spawnF();
+          ensureMinF();
         }
       }
 
