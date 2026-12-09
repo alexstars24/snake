@@ -80,6 +80,9 @@
   const sameCell = (a,b) => a.x===b.x && a.y===b.y;
   const cellKey = (x,y) => x+','+y;
   const randomBetween = (a,b) => a + Math.random() * (b - a);
+  const reducedMotion = !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const occGrid = new Uint8Array(cols * rows);
+  const adjGrid = new Uint8Array(cols * rows);
 
   const isHumanRole = r => r === 'human-wasd' || r === 'human-arrows';
   const roleLabel = r => r === 'human-wasd' ? (humanCount === 1 ? 'WASD / Arrows' : 'WASD') : (r === 'human-arrows' ? 'Arrows' : ('AI · ' + (TIER_LABEL[r] || 'Optimal')));
@@ -148,6 +151,8 @@
   let nextFoodIn = 0, matchTime = 0, nextObstacle = Infinity;
   let obstaclesEstablished = false, obstaclesChangedDuringGrowth = false;
   let decayPhase = 'off', decayLeft = 0, decayPulseMs = 0, shrinkX = 0, shrinkY = 0, shrinkLeft = 0, lastShrinkWarnSec = 0, shrinkFlashMs = 0, suddenDeathStart = -1, nextOutRank = 0, eventSeq = 0;
+  let shrinkAnimFromX = 0, shrinkAnimFromY = 0, shrinkAnimMs = 0;
+  const SHRINK_ANIM_DUR = 240;
   let uiCards = [];
 
   const liveBounds = () => ({ minX: shrinkX, maxX: cols - 1 - shrinkX, minY: shrinkY, maxY: rows - 1 - shrinkY });
@@ -446,6 +451,7 @@
     matchTime = 0;
     eventSeq = 0;
     shrinkX = 0; shrinkY = 0;
+    shrinkAnimFromX = 0; shrinkAnimFromY = 0; shrinkAnimMs = 0;
     suddenDeathStart = -1;
     shrinkLeft = canShrinkMore() ? SHRINK_START_MS : 0;
     lastShrinkWarnSec = 0;
@@ -492,33 +498,40 @@
     return randomBetween(.8, 1.2) * OBSTACLE_MEAN_LIFE / (2 * Math.max(1, target));
   }
   function occupiedForObstacles() {
-    const taken = new Set();
-    for (const p of players) {
+    occGrid.fill(0);
+    const mark = (x, y) => { if (x >= 0 && x < cols && y >= 0 && y < rows) occGrid[y * cols + x] = 1; };
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i];
       if (p.alive) {
-        p.body.forEach(c => taken.add(cellKey(c.x, c.y)));
-        const h = p.body[0];
+        const b = p.body;
+        for (let k = 0; k < b.length; k++) mark(b[k].x, b[k].y);
+        const h = b[0];
         if (h && p.dir) {
-          for (let d = 1; d <= 4; d++) taken.add(cellKey(h.x + p.dir[0] * d, h.y + p.dir[1] * d));
+          for (let d = 1; d <= 4; d++) mark(h.x + p.dir[0] * d, h.y + p.dir[1] * d);
         }
       } else if (p.plan) {
-        p.plan.body.forEach(c => taken.add(cellKey(c.x, c.y)));
+        const b = p.plan.body;
+        for (let k = 0; k < b.length; k++) mark(b[k].x, b[k].y);
       }
     }
-    foods.forEach(f => taken.add(cellKey(f.x, f.y)));
-    obstacles.forEach(o => o.cells.forEach(c => taken.add(cellKey(c.x, c.y))));
-    return taken;
+    for (let i = 0; i < foods.length; i++) mark(foods[i].x, foods[i].y);
+    for (let i = 0; i < obstacles.length; i++) {
+      const cells = obstacles[i].cells;
+      for (let j = 0; j < cells.length; j++) mark(cells[j].x, cells[j].y);
+    }
+    return occGrid;
   }
   function obstacleNeighbors() {
-    const adj = new Set();
-    for (const o of obstacles) {
-      for (const c of o.cells) {
-        adj.add(cellKey(c.x + 1, c.y));
-        adj.add(cellKey(c.x - 1, c.y));
-        adj.add(cellKey(c.x, c.y + 1));
-        adj.add(cellKey(c.x, c.y - 1));
+    adjGrid.fill(0);
+    const mark = (x, y) => { if (x >= 0 && x < cols && y >= 0 && y < rows) adjGrid[y * cols + x] = 1; };
+    for (let i = 0; i < obstacles.length; i++) {
+      const cells = obstacles[i].cells;
+      for (let j = 0; j < cells.length; j++) {
+        const c = cells[j];
+        mark(c.x + 1, c.y); mark(c.x - 1, c.y); mark(c.x, c.y + 1); mark(c.x, c.y - 1);
       }
     }
-    return adj;
+    return adjGrid;
   }
   function clearOfAllHeads(x, y, minDist = OBSTACLE_CLEARANCE) {
     for (const p of players) {
@@ -534,8 +547,9 @@
         let ok = true;
         for (let k = 0; k < shape.length; k++) {
           const cx = x + shape[k][0], cy = y + shape[k][1];
-          const key = cellKey(cx, cy);
-          if (!inLiveBounds(cx, cy) || occupied.has(key) || (avoidAdj && avoidAdj.has(key)) || !clearOfAllHeads(cx, cy, minDist)) {
+          if (!inLiveBounds(cx, cy)) { ok = false; break; }
+          const idx = cy * cols + cx;
+          if (occupied[idx] || (avoidAdj && avoidAdj[idx]) || !clearOfAllHeads(cx, cy, minDist)) {
             ok = false; break;
           }
         }
@@ -556,9 +570,14 @@
     const spanX = Math.max(1, b.maxX - b.minX + 1), spanY = Math.max(1, b.maxY - b.minY + 1);
     for (let attempt = 0; attempt < 32; attempt++) {
       const x = b.minX + Math.floor(Math.random() * spanX), y = b.minY + Math.floor(Math.random() * spanY);
-      const cells = shape.map(o => ({ x: x + o[0], y: y + o[1] }));
-      if (cells.some(c => !inLiveBounds(c.x, c.y) || occupied.has(cellKey(c.x, c.y)) || adj.has(cellKey(c.x, c.y)) || !clearOfAllHeads(c.x, c.y, OBSTACLE_CLEARANCE))) continue;
-      return cells;
+      let ok = true;
+      for (let k = 0; k < shape.length; k++) {
+        const cx = x + shape[k][0], cy = y + shape[k][1];
+        if (!inLiveBounds(cx, cy)) { ok = false; break; }
+        const idx = cy * cols + cx;
+        if (occupied[idx] || adj[idx] || !clearOfAllHeads(cx, cy, OBSTACLE_CLEARANCE)) { ok = false; break; }
+      }
+      if (ok) return shape.map(o => ({ x: x + o[0], y: y + o[1] }));
     }
     const single = [[0, 0]];
     for (const minDist of [OBSTACLE_CLEARANCE, 7, 5]) {
@@ -648,17 +667,30 @@
   function spawnFood() { const f = chooseFood(); if (f) foods.push(f); }
 
   function chooseFood() {
-    const taken = new Set();
-    for (const p of players) {
-      if (p.alive) p.body.forEach(c => taken.add(cellKey(c.x,c.y)));
-      else if (p.plan) p.plan.body.forEach(c => taken.add(cellKey(c.x,c.y)));
+    occGrid.fill(0);
+    const mark = (x, y) => { if (x >= 0 && x < cols && y >= 0 && y < rows) occGrid[y * cols + x] = 1; };
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i];
+      const b = p.alive ? p.body : (p.plan ? p.plan.body : null);
+      if (b) for (let k = 0; k < b.length; k++) mark(b[k].x, b[k].y);
     }
-    obstacles.forEach(o => o.cells.forEach(c => taken.add(cellKey(c.x,c.y))));
-    foods.forEach(f => taken.add(cellKey(f.x,f.y)));
+    for (let i = 0; i < obstacles.length; i++) {
+      const cells = obstacles[i].cells;
+      for (let j = 0; j < cells.length; j++) mark(cells[j].x, cells[j].y);
+    }
+    for (let i = 0; i < foods.length; i++) mark(foods[i].x, foods[i].y);
     const b = liveBounds();
-    const free = [];
-    for (let y=b.minY;y<=b.maxY;y++) for (let x=b.minX;x<=b.maxX;x++) if (!taken.has(cellKey(x,y))) free.push({x,y});
-    return free.length ? free[Math.floor(Math.random()*free.length)] : null;
+    let pickX = -1, pickY = -1, count = 0;
+    for (let y = b.minY; y <= b.maxY; y++) {
+      const rowOff = y * cols;
+      for (let x = b.minX; x <= b.maxX; x++) {
+        if (!occGrid[rowOff + x]) {
+          count++;
+          if (Math.random() * count < 1) { pickX = x; pickY = y; }
+        }
+      }
+    }
+    return count ? { x: pickX, y: pickY } : null;
   }
 
   function queueDirection(player, name) {
@@ -834,11 +866,14 @@
     if (!canShrinkMore()) return;
     eventSeq++;
     const d = nextShrinkDelta();
+    shrinkAnimFromX = shrinkX;
+    shrinkAnimFromY = shrinkY;
     shrinkX += d.dx;
     shrinkY += d.dy;
+    shrinkAnimMs = reducedMotion ? 0 : SHRINK_ANIM_DUR;
     shrinkLeft = canShrinkMore() ? SHRINK_INTERVAL_MS : 0;
     lastShrinkWarnSec = 0;
-    shrinkFlashMs = 420;
+    shrinkFlashMs = reducedMotion ? 0 : 420;
     foods = foods.filter(f => inLiveBounds(f.x, f.y));
     obstacles = obstacles.filter(o => o.cells.every(c => inLiveBounds(c.x, c.y)));
     if (obstacleCount > 0) {
@@ -1190,6 +1225,7 @@
           suddenDeathStart = matchTime;
           if (decayPhase === 'off') { decayPhase = 'active'; decayLeft = 4000; }
           if (foods.length > 1) foods.length = 1;
+          if (!reducedMotion) shrinkFlashMs = Math.max(shrinkFlashMs, 520);
           audio.suddenDeath();
         }
         advanceObstacles();
@@ -1247,6 +1283,7 @@
     if (state !== 'paused') {
       if (decayPulseMs > 0) decayPulseMs = Math.max(0, decayPulseMs - elapsed);
       if (shrinkFlashMs > 0) shrinkFlashMs = Math.max(0, shrinkFlashMs - elapsed);
+      if (shrinkAnimMs > 0) shrinkAnimMs = Math.max(0, shrinkAnimMs - elapsed);
       for (const p of players) {
         if (p.ghost) { p.ghost.age += elapsed; if (p.ghost.age > 600) p.ghost = null; }
         if (p.crashPop) { p.crashPop.age += elapsed; if (p.crashPop.age > 850) p.crashPop = null; }
@@ -1259,7 +1296,7 @@
 
   let lastSetupSig = '', lastMeasuredHudH = 0;
   let lastFillW = '', lastClockEnding = null, lastClockPaused = null;
-  let lastPillHidden = null, lastPillGrace = null, lastPillSD = null, lastPillWarn = null, lastPillPulse = null, lastShrinkHidden = null;
+  let lastPillHidden = null, lastPillGrace = null, lastPillSD = null, lastPillWarn = null, lastPillPulse = null, lastShrinkHidden = null, lastShrinkWarn = null, lastShrinkFinal = null;
   function updateHud() {
     const locked = !canEditRoster();
     renderSwitch(locked);
@@ -1353,18 +1390,27 @@
       }
       const bNow = liveBounds();
       const liveW = bNow.maxX - bNow.minX + 1, liveH = bNow.maxY - bNow.minY + 1;
-      let shrinkHidden = true, sTxt = '';
-      if (canShrinkMore() && (state === 'running' || (state === 'paused' && pausedPhase === 'running')) && shrinkLeft <= SHRINK_WARN_MS && shrinkLeft > 0) {
-        shrinkHidden = false;
-        sTxt = 'Shrink ' + Math.max(1, Math.ceil(shrinkLeft / 1000)) + 's';
-      } else if (inSD) {
-        shrinkHidden = false;
+      const runOrPaused = state === 'running' || (state === 'paused' && pausedPhase === 'running');
+      let shrinkHidden = true, sTxt = '', sWarn = false, sFinal = false;
+      if (inSD) {
+        shrinkHidden = false; sFinal = true;
         sTxt = 'Final ' + liveW + '×' + liveH;
+      } else if (canShrinkMore() && runOrPaused && shrinkLeft > 0) {
+        shrinkHidden = false;
+        const sec = Math.max(1, Math.ceil(shrinkLeft / 1000));
+        if (shrinkLeft <= SHRINK_WARN_MS) {
+          sWarn = true;
+          sTxt = 'Shrink ' + sec + 's';
+        } else {
+          sTxt = 'Zone ' + liveW + '×' + liveH + ' · ' + sec + 's';
+        }
       } else if (shrinkX > 0 || shrinkY > 0) {
         shrinkHidden = false;
         sTxt = 'Zone ' + liveW + '×' + liveH;
       }
       if (lastShrinkHidden !== shrinkHidden) { shrinkBadgeEl.hidden = shrinkHidden; lastShrinkHidden = shrinkHidden; }
+      if (lastShrinkWarn !== sWarn) { shrinkBadgeEl.classList.toggle('is-warn', sWarn); lastShrinkWarn = sWarn; }
+      if (lastShrinkFinal !== sFinal) { shrinkBadgeEl.classList.toggle('is-final', sFinal); lastShrinkFinal = sFinal; }
       if (!shrinkHidden && shrinkBadgeEl.textContent !== sTxt) shrinkBadgeEl.textContent = sTxt;
     } else {
       if (lastPillHidden !== true) { survivalPillEl.hidden = true; lastPillHidden = true; }
@@ -1478,23 +1524,30 @@
 
   function drawSnake(body, prevTail, dir, t, color, alpha, shieldFrac = 0) {
     const g = geometry, cell = g.cell, inset = Math.max(1,cell*.085), n = body.length;
-    const pts = body.concat([prevTail]), u0 = 1-t, u1 = n-t, size = Math.max(1,cell-2*inset);
-    const at = u => {
-      const k = Math.floor(u), f = u-k, a = pts[k], b = pts[Math.min(k+1,n)];
-      return { x:g.x+(a.x+(b.x-a.x)*f+.5)*cell, y:g.y+(a.y+(b.y-a.y)*f+.5)*cell };
+    const u0 = 1-t, u1 = n-t, size = Math.max(1,cell-2*inset);
+    const ptAt = idx => (idx < n ? body[idx] : prevTail);
+    const k0 = Math.floor(u0), f0 = u0 - k0, a0 = ptAt(k0), b0 = ptAt(Math.min(k0+1, n));
+    const hpx = g.x + (a0.x + (b0.x - a0.x)*f0 + .5)*cell;
+    const hpy = g.y + (a0.y + (b0.y - a0.y)*f0 + .5)*cell;
+    const k1 = Math.floor(u1), f1 = u1 - k1, a1 = ptAt(k1), b1 = ptAt(Math.min(k1+1, n));
+    const tpx = g.x + (a1.x + (b1.x - a1.x)*f1 + .5)*cell;
+    const tpy = g.y + (a1.y + (b1.y - a1.y)*f1 + .5)*cell;
+    const traceBody = () => {
+      ctx.beginPath(); ctx.moveTo(hpx, hpy);
+      for (let k = k0 + 1; k < u1; k++) {
+        const p = ptAt(k);
+        ctx.lineTo(g.x + (p.x + .5)*cell, g.y + (p.y + .5)*cell);
+      }
+      ctx.lineTo(tpx, tpy);
+      ctx.stroke();
     };
-    const hp = at(u0), line = [hp];
-    for (let k=Math.floor(u0)+1;k<u1;k++) line.push({ x:g.x+(pts[k].x+.5)*cell, y:g.y+(pts[k].y+.5)*cell });
-    line.push(at(u1));
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     if (shieldFrac > 0) {
       // Steady translucent golden halo (zero eye-strain strobing)
       ctx.globalAlpha = alpha * .26;
       ctx.strokeStyle = palette.yellow;
       ctx.lineWidth = size + Math.max(3, cell * .28);
-      ctx.beginPath(); ctx.moveTo(line[0].x,line[0].y);
-      for (let k=1;k<line.length;k++) ctx.lineTo(line[k].x,line[k].y);
-      ctx.stroke();
+      traceBody();
     }
     // Smoothly rise from 0.54 ghost opacity back to 1.0 in final 18% of shield
     const bodyAlpha = shieldFrac > 0
@@ -1502,14 +1555,12 @@
       : alpha;
     ctx.globalAlpha = bodyAlpha;
     ctx.strokeStyle = color; ctx.lineWidth = size;
-    ctx.beginPath(); ctx.moveTo(line[0].x,line[0].y);
-    for (let k=1;k<line.length;k++) ctx.lineTo(line[k].x,line[k].y);
-    ctx.stroke();
-    ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(hp.x-size/2,hp.y-size/2,size,size,size*.42); ctx.fill();
+    traceBody();
+    ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(hpx-size/2,hpy-size/2,size,size,size*.42); ctx.fill();
     ctx.fillStyle = palette.board;
     const eye = Math.max(1.5,cell*.075), along = cell*.20, across = cell*.19;
     for (const sign of [-1,1]) {
-      ctx.fillRect(hp.x+dir[0]*along+dir[1]*across*sign-eye/2, hp.y+dir[1]*along+dir[0]*across*sign-eye/2, eye, eye);
+      ctx.fillRect(hpx+dir[0]*along+dir[1]*across*sign-eye/2, hpy+dir[1]*along+dir[0]*across*sign-eye/2, eye, eye);
     }
     if (shieldFrac > 0) {
       // Crisp radial countdown arc around head showing exact remaining shield time
@@ -1517,10 +1568,10 @@
       ctx.globalAlpha = alpha * .22;
       ctx.strokeStyle = palette.yellow;
       ctx.lineWidth = Math.max(1.4, cell * .09);
-      ctx.beginPath(); ctx.arc(hp.x, hp.y, rad, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(hpx, hpy, rad, 0, Math.PI * 2); ctx.stroke();
       ctx.globalAlpha = alpha * .92;
       ctx.beginPath();
-      ctx.arc(hp.x, hp.y, rad, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * shieldFrac);
+      ctx.arc(hpx, hpy, rad, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * shieldFrac);
       ctx.stroke();
     }
   }
@@ -1553,26 +1604,39 @@
   let hatchPattern = null;
   function getHatchPattern() {
     if (hatchPattern) return hatchPattern;
+    const scale = 2;
     const pat = document.createElement('canvas');
-    pat.width = 12; pat.height = 12;
+    pat.width = 12 * scale; pat.height = 12 * scale;
     const pctx = pat.getContext('2d');
-    pctx.strokeStyle = 'rgba(217,119,87,0.34)';
-    pctx.lineWidth = 1.25;
+    pctx.scale(scale, scale);
+    pctx.strokeStyle = 'rgba(217,119,87,0.38)';
+    pctx.lineWidth = 1.15;
     pctx.beginPath();
     pctx.moveTo(-2, 10); pctx.lineTo(10, -2);
     pctx.moveTo(2, 14); pctx.lineTo(14, 2);
     pctx.stroke();
-    hatchPattern = ctx.createPattern(pat, 'repeat');
+    const p = ctx.createPattern(pat, 'repeat');
+    if (p && p.setTransform && typeof DOMMatrix !== 'undefined') {
+      p.setTransform(new DOMMatrix().scale(1 / scale, 1 / scale));
+    }
+    hatchPattern = p;
     return hatchPattern;
   }
 
   function drawShrinkVisuals(g, cell, dim) {
-    const bx = shrinkX * cell, by = shrinkY * cell;
+    let visX = shrinkX, visY = shrinkY;
+    if (shrinkAnimMs > 0) {
+      const u = 1 - shrinkAnimMs / SHRINK_ANIM_DUR;
+      const ease = 1 - (1 - u) * (1 - u) * (1 - u);
+      visX = shrinkAnimFromX + (shrinkX - shrinkAnimFromX) * ease;
+      visY = shrinkAnimFromY + (shrinkY - shrinkAnimFromY) * ease;
+    }
+    const bx = visX * cell, by = visY * cell;
     const liveX = g.x + bx, liveY = g.y + by;
     const liveW = g.width - 2 * bx, liveH = g.height - 2 * by;
 
-    // 1) Closed dead zone: dark vignette shroud + terracotta hazard hatching + glowing live perimeter & corner brackets
-    if (shrinkX > 0 || shrinkY > 0) {
+    // 1) Closed dead zone: dark shroud + Retina-sharp terracotta hatching + inward shadow + glowing perimeter & corner brackets
+    if (visX > 0.001 || visY > 0.001) {
       const fillClosed = style => {
         ctx.fillStyle = style;
         if (by > 0) {
@@ -1584,109 +1648,138 @@
           ctx.fillRect(g.x + g.width - bx, g.y + by, bx, g.height - 2 * by);
         }
       };
-      ctx.globalAlpha = dim * .68;
-      fillClosed('#050504');
-      ctx.globalAlpha = dim * .13;
+      ctx.globalAlpha = dim * .72;
+      fillClosed('#040403');
+      ctx.globalAlpha = dim * .14;
       fillClosed(palette.orange);
       const pat = getHatchPattern();
       if (pat) {
-        ctx.globalAlpha = dim * .9;
+        ctx.globalAlpha = dim * .92;
         fillClosed(pat);
       }
 
+      // Subtle inward vignette glow cast along the inner rim of the live arena
+      const rim = Math.min(cell * 1.15, liveW * .22, liveH * .22);
+      if (rim > 2) {
+        ctx.globalAlpha = dim * .18;
+        const gTop = ctx.createLinearGradient(0, liveY, 0, liveY + rim);
+        gTop.addColorStop(0, palette.orange); gTop.addColorStop(1, 'rgba(217,119,87,0)');
+        ctx.fillStyle = gTop; ctx.fillRect(liveX, liveY, liveW, rim);
+        const gBot = ctx.createLinearGradient(0, liveY + liveH, 0, liveY + liveH - rim);
+        gBot.addColorStop(0, palette.orange); gBot.addColorStop(1, 'rgba(217,119,87,0)');
+        ctx.fillStyle = gBot; ctx.fillRect(liveX, liveY + liveH - rim, liveW, rim);
+        const gL = ctx.createLinearGradient(liveX, 0, liveX + rim, 0);
+        gL.addColorStop(0, palette.orange); gL.addColorStop(1, 'rgba(217,119,87,0)');
+        ctx.fillStyle = gL; ctx.fillRect(liveX, liveY, rim, liveH);
+        const gR = ctx.createLinearGradient(liveX + liveW, 0, liveX + liveW - rim, 0);
+        gR.addColorStop(0, palette.orange); gR.addColorStop(1, 'rgba(217,119,87,0)');
+        ctx.fillStyle = gR; ctx.fillRect(liveX + liveW - rim, liveY, rim, liveH);
+      }
+
       const inSD = isSuddenDeath();
-      const breathe = inSD ? (.58 + .32 * Math.sin((performance.now ? performance.now() : Date.now()) * 0.005)) : 1;
+      const breathe = (inSD && !reducedMotion) ? (.62 + .32 * Math.sin(matchTime * 0.0055)) : 1;
       // Soft outer glow halo around active arena
-      ctx.globalAlpha = dim * (inSD ? .26 * breathe : .20);
+      ctx.globalAlpha = dim * (inSD ? .28 * breathe : .22);
       ctx.strokeStyle = inSD ? palette.yellow : palette.orange;
-      ctx.lineWidth = Math.max(4, cell * .28);
+      ctx.lineWidth = Math.max(4, cell * .30);
       ctx.strokeRect(liveX - .5, liveY - .5, liveW + 1, liveH + 1);
 
       // Crisp inner perimeter line
-      ctx.globalAlpha = dim * (inSD ? .90 * breathe : .86);
+      ctx.globalAlpha = dim * (inSD ? .92 * breathe : .88);
       ctx.strokeStyle = palette.orange;
       ctx.lineWidth = Math.max(1.5, cell * .10);
       ctx.strokeRect(liveX - .5, liveY - .5, liveW + 1, liveH + 1);
 
       // Minimal architectural corner brackets on the live zone
-      const brk = Math.min(Math.max(8, cell * .85), liveW * .25, liveH * .25);
-      ctx.globalAlpha = dim * (inSD ? .95 : .78);
+      const brk = Math.min(Math.max(8, cell * .9), liveW * .26, liveH * .26);
+      ctx.globalAlpha = dim * (inSD ? .96 : .82);
       ctx.strokeStyle = inSD ? palette.yellow : palette.orange;
       ctx.lineWidth = Math.max(1.8, cell * .12);
       ctx.beginPath();
-      // Top-left
       ctx.moveTo(liveX, liveY + brk); ctx.lineTo(liveX, liveY); ctx.lineTo(liveX + brk, liveY);
-      // Top-right
       ctx.moveTo(liveX + liveW - brk, liveY); ctx.lineTo(liveX + liveW, liveY); ctx.lineTo(liveX + liveW, liveY + brk);
-      // Bottom-left
       ctx.moveTo(liveX, liveY + liveH - brk); ctx.lineTo(liveX, liveY + liveH); ctx.lineTo(liveX + brk, liveY + liveH);
-      // Bottom-right
       ctx.moveTo(liveX + liveW - brk, liveY + liveH); ctx.lineTo(liveX + liveW, liveY + liveH); ctx.lineTo(liveX + liveW, liveY + liveH - brk);
       ctx.stroke();
 
-      // Impact lock-in flash right after a wall contraction
+      // Impact lock-in flash right after a wall contraction or Final 10×10 lock
       if (shrinkFlashMs > 0) {
-        const fProg = shrinkFlashMs / 420;
-        const expand = (1 - fProg) * cell * .55;
-        ctx.globalAlpha = dim * fProg * .75;
+        const fProg = Math.min(1, shrinkFlashMs / 420);
+        const expand = (1 - fProg) * cell * .62;
+        ctx.globalAlpha = dim * fProg * .78;
         ctx.strokeStyle = palette.yellow;
-        ctx.lineWidth = Math.max(2, cell * .16 * fProg);
+        ctx.lineWidth = Math.max(2, cell * .17 * fProg);
         ctx.strokeRect(liveX - expand, liveY - expand, liveW + 2 * expand, liveH + 2 * expand);
       }
     }
 
-    // 2) 3-second incoming collapse warning: pulsing danger band + crisp next-boundary line + inward chevrons
+    // 2) 3-second incoming collapse warning: pulsing danger band + crisp next-boundary line + spaced inward chevrons + countdown
     if (isShrinkWarning() && (state === 'running' || (state === 'paused' && pausedPhase === 'running'))) {
+      const exactBx = shrinkX * cell, exactBy = shrinkY * cell;
+      const exX = g.x + exactBx, exY = g.y + exactBy;
+      const exW = g.width - 2 * exactBx, exH = g.height - 2 * exactBy;
       const d = nextShrinkDelta();
       const wx = d.dx * cell, wy = d.dy * cell;
       const prog = 1 - Math.max(0, Math.min(1, shrinkLeft / SHRINK_WARN_MS));
-      const pulse = 0.5 + 0.5 * Math.sin(prog * Math.PI * 6);
-      ctx.globalAlpha = dim * (.13 + .15 * prog + .09 * pulse);
+      const pulse = reducedMotion ? 0.5 : (0.5 + 0.5 * Math.sin(prog * Math.PI * 6));
+      ctx.globalAlpha = dim * (.14 + .16 * prog + .09 * pulse);
       ctx.fillStyle = palette.orange;
       if (wy > 0) {
-        ctx.fillRect(liveX, liveY, liveW, wy);
-        ctx.fillRect(liveX, liveY + liveH - wy, liveW, wy);
+        ctx.fillRect(exX, exY, exW, wy);
+        ctx.fillRect(exX, exY + exH - wy, exW, wy);
       }
       if (wx > 0) {
-        ctx.fillRect(liveX, liveY + wy, wx, liveH - 2 * wy);
-        ctx.fillRect(liveX + liveW - wx, liveY + wy, wx, liveH - 2 * wy);
+        ctx.fillRect(exX, exY + wy, wx, exH - 2 * wy);
+        ctx.fillRect(exX + exW - wx, exY + wy, wx, exH - 2 * wy);
       }
 
       // Next inner safe boundary dashed line
       ctx.save();
-      ctx.globalAlpha = dim * (.55 + .35 * prog);
+      ctx.globalAlpha = dim * (.58 + .34 * prog);
       ctx.strokeStyle = prog > .66 ? palette.yellow : palette.orange;
-      ctx.lineWidth = Math.max(1.25, cell * .08);
+      ctx.lineWidth = Math.max(1.25, cell * .085);
       ctx.setLineDash([5, 4]);
-      ctx.strokeRect(liveX + wx - .5, liveY + wy - .5, liveW - 2 * wx + 1, liveH - 2 * wy + 1);
+      ctx.strokeRect(exX + wx - .5, exY + wy - .5, exW - 2 * wx + 1, exH - 2 * wy + 1);
       ctx.restore();
 
-      // Subtle inward-pointing chevron arrows showing direction of wall collapse
+      // Evenly spaced inward-pointing chevron arrows along every collapsing side
       const chev = Math.max(3.5, cell * .26);
-      const drift = (1 - pulse) * Math.max(1.5, cell * .12);
-      ctx.globalAlpha = dim * (.45 + .45 * prog);
+      const drift = reducedMotion ? 0 : ((1 - pulse) * Math.max(1.5, cell * .12));
+      ctx.globalAlpha = dim * (.48 + .44 * prog);
       ctx.strokeStyle = prog > .66 ? palette.yellow : palette.orange;
       ctx.lineWidth = Math.max(1.3, cell * .09);
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.beginPath();
-      const midX = liveX + liveW / 2, midY = liveY + liveH / 2;
+      const hCount = Math.max(1, Math.min(5, Math.floor(exW / (cell * 11))));
+      const vCount = Math.max(1, Math.min(3, Math.floor(exH / (cell * 11))));
       if (wy > 0) {
-        // Top inward chevron
-        const ty = liveY + wy * .5 + drift;
-        ctx.moveTo(midX - chev, ty - chev * .55); ctx.lineTo(midX, ty + chev * .45); ctx.lineTo(midX + chev, ty - chev * .55);
-        // Bottom inward chevron
-        const by2 = liveY + liveH - wy * .5 - drift;
-        ctx.moveTo(midX - chev, by2 + chev * .55); ctx.lineTo(midX, by2 - chev * .45); ctx.lineTo(midX + chev, by2 + chev * .55);
+        const ty = exY + wy * .5 + drift;
+        const by2 = exY + exH - wy * .5 - drift;
+        for (let k = 1; k <= hCount; k++) {
+          const mx = exX + (exW * k) / (hCount + 1);
+          // Skip exact center on top edge if countdown label occupies it
+          if (!(hCount % 2 === 1 && k === (hCount + 1) / 2)) {
+            ctx.moveTo(mx - chev, ty - chev * .55); ctx.lineTo(mx, ty + chev * .45); ctx.lineTo(mx + chev, ty - chev * .55);
+          }
+          ctx.moveTo(mx - chev, by2 + chev * .55); ctx.lineTo(mx, by2 - chev * .45); ctx.lineTo(mx + chev, by2 + chev * .55);
+        }
       }
       if (wx > 0) {
-        // Left inward chevron
-        const lx = liveX + wx * .5 + drift;
-        ctx.moveTo(lx - chev * .55, midY - chev); ctx.lineTo(lx + chev * .45, midY); ctx.lineTo(lx - chev * .55, midY + chev);
-        // Right inward chevron
-        const rx = liveX + liveW - wx * .5 - drift;
-        ctx.moveTo(rx + chev * .55, midY - chev); ctx.lineTo(rx - chev * .45, midY); ctx.lineTo(rx + chev * .55, midY + chev);
+        const lx = exX + wx * .5 + drift;
+        const rx = exX + exW - wx * .5 - drift;
+        for (let k = 1; k <= vCount; k++) {
+          const my = exY + (exH * k) / (vCount + 1);
+          ctx.moveTo(lx - chev * .55, my - chev); ctx.lineTo(lx + chev * .45, my); ctx.lineTo(lx - chev * .55, my + chev);
+          ctx.moveTo(rx + chev * .55, my - chev); ctx.lineTo(rx - chev * .45, my); ctx.lineTo(rx + chev * .55, my + chev);
+        }
       }
       ctx.stroke();
+
+      // Subtle peripheral countdown numeral on the top warning edge so eyes stay on the board
+      if (wy > 0) {
+        const sec = Math.max(1, Math.ceil(shrinkLeft / 1000));
+        text(String(sec), exX + exW / 2, exY + wy * .5, Math.max(10, cell * .76), prog > .66 ? palette.yellow : palette.white, dim * (.72 + .24 * pulse));
+      }
     }
   }
 
@@ -1776,11 +1869,12 @@
     if (state === 'ready') {
       drawPlaque(Math.max(360, cell * 30), Math.max(106, cell * 7.4));
       text('Press Space or tap to start',cx,cy-cell*1.6,Math.min(30,cell*1.75),palette.white,.94);
-      const modeTag = isSurvival()
+      const obsTag = obstacleCount > 0 ? (' · ' + obstacleCount + ' Obs') : '';
+      const modeTag = (isSurvival()
         ? ('Survival · Decay ' + (decayTier === 'off' ? 'Off' : decayTier[0].toUpperCase() + decayTier.slice(1)))
-        : (matchMinutes + 'm Timed');
-      const summary = roster.length <= 4
-        ? roster.map((r,i) => playerFullName(i) + (isHumanRole(r) ? ' (' + roleLabel(r) + ')' : '')).join('  ·  ')
+        : (matchMinutes + 'm Timed')) + obsTag;
+      const summary = roster.length <= 3
+        ? roster.map((r,i) => playerFullName(i)).join('  vs  ') + '  ·  ' + modeTag
         : (humanCount + (humanCount === 1 ? ' Human' : ' Humans') + '  ·  ' + aiTiers.length + ' AI  ·  ' + modeTag);
       text(summary,cx,cy+cell*.6,Math.min(15.5,cell*.9),palette.white,.62);
       text('Click AI tier badges above · R reset · V overlay · L AI Lab',cx,cy+cell*2.4,Math.min(13.5,cell*.8),palette.white,.42);
@@ -1863,7 +1957,7 @@
   addEventListener('keydown', event => {
     if (!isActive() || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === 'Escape' && !settings.open && !help.open && !document.getElementById('ai-lab').hidden) {
-      document.getElementById('ai-lab').hidden = true; return;
+      window.snakeLabState.closeLab(); return;
     }
     if (event.target === timeNumInput) return;
     if (event.target && event.target.closest && event.target.closest('#ai-lab') && /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;

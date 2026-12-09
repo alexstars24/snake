@@ -53,7 +53,7 @@
   const canChangeMode = () => state==='ready' || state==='over' || state==='won';
   let selectedSetting = 0, resumeAfterSettings = false, previousSettingState = 'ready';
   let resumeAfterHelp = false;
-  let lastEat = -1000, lengthTimer;
+  let lengthTimer;
   const preferences = { music:true, sound:true, volume:.35 };
   try {
     const stored = JSON.parse(localStorage.getItem('snake-audio-v1'));
@@ -215,7 +215,7 @@
     obstacleTarget = chooseObstacleTarget();
     obstaclesEstablished = false;
     obstaclesChangedDuringGrowth = false;
-    gameTime = 0; accumulator = 0; nextObstacle = 1000; lastEat = -1000;
+    gameTime = 0; accumulator = 0; nextObstacle = 1000;
     timeRemaining = timedDuration;
     reviveElapsed=0; revivePlan=null; deathParticles=[]; reviveFlash=0; pausedPhase='running';
     aiAssisted = ai1P; lastAI1P = null; window.snakeLabState.telemetry1P = null;
@@ -371,7 +371,7 @@
     snake.unshift(head); moved=true;
     if (eating) {
       snake.push({ ...snake[snake.length-1] }); // growth of 2: head advance + one held tail cell
-      lastEat = gameTime; updateLength(true); audio.eat();
+      updateLength(true); audio.eat();
       lengthElement.classList.remove('pop');
       clearTimeout(lengthTimer);
       void lengthElement.offsetWidth;
@@ -427,26 +427,28 @@
     const t = sliding ? Math.min(1,accumulator/speedInterval()) : 1;
     ctx.globalAlpha = reviving ? (reducedMotion ? 0 : Math.max(0,1-reviveElapsed/500)) :
       dim*(reviveFlash ? Math.max(.25,1-reviveFlash/450) : 1);
-    // The body is one continuous line through the cell centres; only its two ends are trimmed to the sliding position.
-    const n=snake.length, pts=snake.concat([prevTail]), u0=1-t, u1=n-t;
-    const at = u => {
-      const k=Math.floor(u), f=u-k, a=pts[k], b=pts[Math.min(k+1,n)];
-      return { x:g.x+(a.x+(b.x-a.x)*f+.5)*cell, y:g.y+(a.y+(b.y-a.y)*f+.5)*cell };
-    };
-    const hp=at(u0), line=[hp];
-    for (let k=Math.floor(u0)+1;k<u1;k++) line.push({ x:g.x+(pts[k].x+.5)*cell, y:g.y+(pts[k].y+.5)*cell });
-    line.push(at(u1));
+    // The body is one continuous line through the cell centres; only its two ends are trimmed to the sliding position (zero-allocation trace).
+    const n=snake.length, u0=1-t, u1=n-t;
+    const ptAt = idx => (idx < n ? snake[idx] : prevTail);
+    const k0=Math.floor(u0), f0=u0-k0, a0=ptAt(k0), b0=ptAt(Math.min(k0+1,n));
+    const hpx=g.x+(a0.x+(b0.x-a0.x)*f0+.5)*cell, hpy=g.y+(a0.y+(b0.y-a0.y)*f0+.5)*cell;
+    const k1=Math.floor(u1), f1=u1-k1, a1=ptAt(k1), b1=ptAt(Math.min(k1+1,n));
+    const tpx=g.x+(a1.x+(b1.x-a1.x)*f1+.5)*cell, tpy=g.y+(a1.y+(b1.y-a1.y)*f1+.5)*cell;
     const size=Math.max(1,cell-2*inset);
     ctx.strokeStyle=palette.white; ctx.lineWidth=size; ctx.lineJoin='round'; ctx.lineCap='round';
-    ctx.beginPath(); ctx.moveTo(line[0].x,line[0].y);
-    for (let k=1;k<line.length;k++) ctx.lineTo(line[k].x,line[k].y);
+    ctx.beginPath(); ctx.moveTo(hpx,hpy);
+    for (let k=k0+1;k<u1;k++) {
+      const p = ptAt(k);
+      ctx.lineTo(g.x+(p.x+.5)*cell, g.y+(p.y+.5)*cell);
+    }
+    ctx.lineTo(tpx,tpy);
     ctx.stroke();
-    ctx.fillStyle=palette.white; ctx.beginPath(); ctx.roundRect(hp.x-size/2,hp.y-size/2,size,size,size*.42); ctx.fill();
+    ctx.fillStyle=palette.white; ctx.beginPath(); ctx.roundRect(hpx-size/2,hpy-size/2,size,size,size*.42); ctx.fill();
     ctx.fillStyle=palette.board;
     const eye=Math.max(1.5,cell*.075), along=cell*.20, across=cell*.19;
     for (const sign of [-1,1]) {
-      const ex=hp.x+direction[0]*along+direction[1]*across*sign-eye/2;
-      const ey=hp.y+direction[1]*along+direction[0]*across*sign-eye/2;
+      const ex=hpx+direction[0]*along+direction[1]*across*sign-eye/2;
+      const ey=hpy+direction[1]*along+direction[0]*across*sign-eye/2;
       ctx.fillRect(ex,ey,eye,eye);
     }
     if (reviving) {
@@ -669,7 +671,7 @@
   document.addEventListener('keydown',event => {
     if (!isActive() || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === 'Escape' && !settings.open && !help.open && !document.getElementById('ai-lab').hidden) {
-      document.getElementById('ai-lab').hidden = true; return;
+      window.snakeLabState.closeLab(); return;
     }
     if (event.target && event.target.closest && event.target.closest('#ai-lab') && /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
     const key=event.key.length===1 ? event.key.toLowerCase() : event.key;

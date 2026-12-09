@@ -83,11 +83,6 @@ body[data-state="over"] #length { text-decoration:underline; text-decoration-thi
 .rules-row { display:grid; grid-template-columns:96px 1fr; gap:12px; align-items:baseline; }
 .rules-row b { font-weight:normal; color:var(--white); }
 .rules-row em { font-style:normal; color:var(--white); }
-.penalty-strip { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:6px; margin:2px 0 10px; }
-.penalty-cell { padding:6px 8px; background:rgba(255,255,255,.028); border-left:2px solid var(--orange);
-  font-variant-numeric:tabular-nums; }
-.penalty-cell span { display:block; font-size:11px; color:#8a8880; }
-.penalty-cell strong { display:block; margin-top:2px; font-size:13px; font-weight:normal; color:var(--white); }
 .rules-tiers { display:grid; grid-template-columns:1fr 1fr; gap:8px 20px; font-size:12.5px; line-height:1.5; color:#bdbbb3; }
 .rules-tiers div { padding-left:9px; border-left:1px solid var(--line); }
 .rules-tiers b { display:block; font-weight:normal; color:var(--white); margin-bottom:1px; }
@@ -100,7 +95,6 @@ body[data-state="over"] #length { text-decoration:underline; text-decoration-thi
 @media (max-width:599px) {
   .rules-facts { grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px 14px; }
   .rules-row { grid-template-columns:1fr; gap:2px; }
-  .penalty-strip { grid-template-columns:repeat(2, minmax(0,1fr)); }
   .rules-tiers { grid-template-columns:1fr; }
 }
 @media (max-width:760px) {
@@ -165,7 +159,6 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2, body:no
 .results-table tr.is-out td { color:#8a8880; }
 .results-swatch { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:7px; vertical-align:middle; }
 .results-role { margin-left:6px; font-size:11px; color:#77766f; }
-.results-hearts { color:var(--orange); }
 .results-foot { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
   padding-top:10px; border-top:1px solid var(--line); flex-shrink:0; }
 .results-hint { font-size:11.5px; color:#8a8880; }
@@ -219,9 +212,12 @@ body:not([data-players="2"]) #game2, body:not([data-players="2"]) #hud2, body:no
 #multi-survival-pill.is-warn #multi-survival-fill,
 #multi-survival-pill.is-sd #multi-survival-fill,
 #multi-survival-pill.is-pulse #multi-survival-fill { background:var(--orange); }
-#multi-shrink-badge { font-size:11.5px; color:var(--orange); padding:2px 7px; border-radius:3px;
-  background:rgba(217,119,87,.11); border:1px solid rgba(217,119,87,.35);
-  font-variant-numeric:tabular-nums; user-select:none; white-space:nowrap; }
+#multi-shrink-badge { font-size:11.5px; color:#bdbbb3; padding:2px 7px; border-radius:3px;
+  background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.10);
+  font-variant-numeric:tabular-nums; user-select:none; white-space:nowrap;
+  transition:color .15s, border-color .15s, background-color .15s; }
+#multi-shrink-badge.is-warn { color:var(--orange); background:rgba(217,119,87,.16); border-color:rgba(217,119,87,.62); }
+#multi-shrink-badge.is-final { color:var(--yellow); background:rgba(242,211,79,.10); border-color:rgba(242,211,79,.42); }
 #multi-shrink-badge[hidden] { display:none; }
 #multi-setup { display:flex; align-items:center; gap:6px 10px; flex-wrap:wrap; font-size:13px; color:var(--muted);
   padding:5px 0 6px; border-top:1px solid rgba(255,255,255,.06); border-bottom:1px solid rgba(255,255,255,.08);

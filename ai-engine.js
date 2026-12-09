@@ -49,6 +49,14 @@
     staticRel: null,
     relMe: null,
     relOpp: null,
+    obsGrid: null,
+    lethalMe: null,
+    blockedOpp: null,
+    oppDangerAll: null,
+    oppConverge: null,
+    nextLethal: null,
+    nextBlockedOpp: null,
+    lethalThreat: null,
     ensure(n) {
       if (this.size >= n) return;
       this.size = n;
@@ -66,6 +74,14 @@
       this.staticRel = new Int16Array(n);
       this.relMe = new Int16Array(n);
       this.relOpp = new Int16Array(n);
+      this.obsGrid = new Uint8Array(n);
+      this.lethalMe = new Uint8Array(n);
+      this.blockedOpp = new Uint8Array(n);
+      this.oppDangerAll = new Uint8Array(n);
+      this.oppConverge = new Uint8Array(n);
+      this.nextLethal = new Uint8Array(n);
+      this.nextBlockedOpp = new Uint8Array(n);
+      this.lethalThreat = new Uint8Array(n);
       this.stamp = 1;
       this.targetStamp = 1;
     },
@@ -138,8 +154,10 @@
     }
   }
 
-  function buildMultiLethal(cols, rows, players, meIdx, ignoreInvulnSafety, obstacles, bounds) {
-    const grid = new Uint8Array(cols * rows);
+  function buildMultiLethal(cols, rows, players, meIdx, ignoreInvulnSafety, obstacles, bounds, dst) {
+    const n = cols * rows;
+    const grid = dst || new Uint8Array(n);
+    if (dst) grid.fill(0, 0, n);
     stampBounds(grid, cols, rows, bounds, 1);
     const me = players[meIdx];
     if (!me || !me.alive) {
@@ -801,8 +819,9 @@
     }
 
     if (!bestMove) return { dir: direction, intent: 'Trapped', debug: { head: snake[0] } };
-    const tailPath = bfsPath(cols, rows, hx, hy, [snake[snake.length - 1]], lethalNow, null);
-    const vis = (opts && opts.overlay) ? floodFill(cols, rows, bestMove.nx, bestMove.ny, lethalNow, cols * rows, -1, true, false).cells : null;
+    const wantOverlay = !!(opts && opts.overlay);
+    const tailPath = wantOverlay ? bfsPath(cols, rows, hx, hy, [snake[snake.length - 1]], lethalNow, null) : null;
+    const vis = wantOverlay ? floodFill(cols, rows, bestMove.nx, bestMove.ny, lethalNow, cols * rows, -1, true, false).cells : null;
     return {
       dir: bestMove.dir,
       intent: bestMove.canTail ? 'Tail-chase coil' : 'Max-area survival',
@@ -1106,8 +1125,10 @@
     return set;
   }
 
-  function buildOppBlockedGrid(cols, rows, players, meIdx, obstacles, bounds) {
-    const grid = new Uint8Array(cols * rows);
+  function buildOppBlockedGrid(cols, rows, players, meIdx, obstacles, bounds, dst) {
+    const n = cols * rows;
+    const grid = dst || new Uint8Array(n);
+    if (dst) grid.fill(0, 0, n);
     stampBounds(grid, cols, rows, bounds, 1);
     stampObstacles(grid, cols, rows, obstacles);
     for (let pi = 0; pi < players.length; pi++) {
@@ -1222,8 +1243,8 @@
   }
 
   // Safe-landing shield sprint: slices through snakes & obstacles while shield has plenty of time,
-  // and guarantees landing in a clear, open cell before shield expires (zero shield-expiry deaths).
-  function chooseShieldSprint(cols, rows, players, meIdx, foods, obstacles, stepMs, bounds, avoidFood) {
+  // stays clear of closing Survival shrink edges (borders still kill shielded snakes), and lands in open space before expiry.
+  function chooseShieldSprint(cols, rows, players, meIdx, foods, obstacles, stepMs, bounds, avoidFood, shrinkSoon, shrinkDelta) {
     const me = players[meIdx];
     const dt = stepMs || 100;
     const shieldTicks = Math.ceil(me.invuln / dt);
@@ -1257,7 +1278,7 @@
 
     const cands = relDirs(me.dir);
 
-    // Late shield (<= 4 ticks left): verify candidate can land cleanly off obstacles/snakes before shield expires
+    // Late shield (<= 4 ticks left): verify candidate can land cleanly off obstacles/snakes & shrink warning strips
     if (shieldTicks <= 4) {
       let best = null;
       const minSafeArea = Math.min(Math.max(me.body.length + 4, 20), 48);
@@ -1295,7 +1316,8 @@
         }
         const ate = foods.some(f => f.x === nx && f.y === ny);
         const dCenter = Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy);
-        const sc = (landingOk ? 10000 : 0) + (clearNow ? 1600 : 0) + (avoidFood ? (ate ? -700 : 0) - dCenter * 55 : ((ate ? 1800 : 0) - dFood * 40)) + openArea * 14;
+        const warnPen = (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta)) ? 3200 : 0;
+        const sc = (landingOk ? 10000 : 0) + (clearNow ? 1600 : 0) + (avoidFood ? (ate ? -700 : 0) - dCenter * 55 : ((ate ? 1800 : 0) - dFood * 40)) + openArea * 14 - warnPen;
         if (!best || sc > best.sc) best = { dir: cands[i], sc, nx, ny, openArea };
       }
       if (best) {
@@ -1308,29 +1330,32 @@
       return null;
     }
 
-    // Early/mid shield (> 4 ticks): in Survival when already well-fed, sprint to open center instead of bloating on food
+    // Early/mid shield (> 4 ticks): in Survival when already well-fed (or escaping closing rim), steer inward cleanly
     const sprintGrid = new Uint8Array(cols * rows);
     stampBounds(sprintGrid, cols, rows, bounds, 1);
     const revX = hx - me.dir[0], revY = hy - me.dir[1];
     if (revX >= 0 && revX < cols && revY >= 0 && revY < rows) sprintGrid[revY * cols + revX] = 1;
-    if (avoidFood) {
+    if (avoidFood || (shrinkSoon && isWarningEdge(hx, hy, bm, shrinkDelta))) {
       let best = null;
       for (let i = 0; i < 3; i++) {
         const nx = hx + cands[i][0], ny = hy + cands[i][1];
         if (outOfBounds(nx, ny, cols, rows, bounds)) continue;
         const ate = foods.some(f => f.x === nx && f.y === ny);
         const dCenter = Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy);
-        const sc = -dCenter * 25 - (ate ? 120 : 0);
+        const warnPen = (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta)) ? 260 : 0;
+        const sc = -dCenter * 25 - (avoidFood && ate ? 120 : 0) - warnPen;
         if (!best || sc > best.sc) best = { dir: cands[i], sc, nx, ny };
       }
       if (best) {
-        return { dir: best.dir, intent: 'Center shield', debug: { head: me.body[0], path: [{ x: best.nx, y: best.ny }] } };
+        return { dir: best.dir, intent: avoidFood ? 'Center shield' : 'Border shield', debug: { head: me.body[0], path: [{ x: best.nx, y: best.ny }] } };
       }
     }
     let bestPath = null, bestVal = -1e9;
     for (let f = 0; f < foods.length; f++) {
+      if (shrinkSoon && isWarningEdge(foods[f].x, foods[f].y, bm, shrinkDelta)) continue;
       const p = bfsPath(cols, rows, hx, hy, [foods[f]], sprintGrid, null);
       if (!p || !p.length) continue;
+      if (shrinkSoon && isWarningEdge(p[0].x, p[0].y, bm, shrinkDelta)) continue;
       const dx = p[0].x - hx, dy = p[0].y - hy;
       if (dx === -me.dir[0] && dy === -me.dir[1]) continue;
       let minOppD = 99;
@@ -1370,15 +1395,16 @@
     const isFFA = livingN >= 3;
     const bm = getLiveBoundsMetrics(cols, rows, bounds);
     // Use ignoreInvulnSafety=true because Hard has no shield-landing planner (avoids dying on obstacles as shield expires)
-    const lethalMe = buildMultiLethal(cols, rows, players, meIdx, true, obstacles, bounds);
+    scratch.ensure(cols * rows);
+    const lethalMe = buildMultiLethal(cols, rows, players, meIdx, true, obstacles, bounds, scratch.lethalMe);
     blockReverseCell(lethalMe, cols, rows, me);
-    const blockedOpp = buildOppBlockedGrid(cols, rows, players, meIdx, obstacles, bounds);
+    const blockedOpp = buildOppBlockedGrid(cols, rows, players, meIdx, obstacles, bounds, scratch.blockedOpp);
     const hx = me.body[0].x, hy = me.body[0].y;
     const oppNext = collectOppNextHeads(cols, rows, players, meIdx);
     const myTail = me.body[me.body.length - 1];
     const tailIdx = myTail.y * cols + myTail.x;
 
-    const survFood = isSurvival ? evalSurvivalFoodProfile(me.body.length, bm.area, decayInterval || 0, decayAmount || 2, decaySoon, !!suddenDeath, 0) : null;
+    const survFood = isSurvival ? evalSurvivalFoodProfile(me.body.length, bm.area, decayInterval || 0, decayAmount || 1, decaySoon, !!suddenDeath, 0) : null;
     const skipFood = !!(survFood && survFood.avoidFood);
     const urgentStarve = isSurvival && decaySoon && me.body.length <= 2;
 
@@ -1585,7 +1611,7 @@
       const i = activeSet[a];
       const p = players[i];
       if (dead[i]) {
-        nextPlayers[i] = { id: p.id, body: p.body, dir: dirs[i], alive: false, invuln: 0, nextLength: p.nextLength, hearts: p.hearts, eliminated: p.eliminated };
+        nextPlayers[i] = { id: p.id, body: p.body, dir: dirs[i], alive: false, invuln: 0, nextLength: p.nextLength, eliminated: p.eliminated };
       } else {
         const ate = ateIdx[i] >= 0 && !eatenFlags[ateIdx[i]];
         if (ate) eatenFlags[ateIdx[i]] = 1;
@@ -1598,7 +1624,7 @@
         } else {
           for (let b = 0; b < olen - 1; b++) nb[b + 1] = ob[b];
         }
-        nextPlayers[i] = { id: p.id, body: nb, dir: dirs[i], alive: true, invuln: Math.max(0, p.invuln - dt), nextLength: p.nextLength, hearts: p.hearts, eliminated: p.eliminated };
+        nextPlayers[i] = { id: p.id, body: nb, dir: dirs[i], alive: true, invuln: Math.max(0, p.invuln - dt), nextLength: p.nextLength, eliminated: p.eliminated };
       }
     }
     let nextFoods = foods;
@@ -1972,6 +1998,26 @@
     return score;
   }
 
+  // Verify that a move killing the threat doesn't immediately trap `me` in a dead-end pocket next tick.
+  function postKillSelfPenalty(cols, rows, nextPlayers, meIdx, obstacles, stepMs, bounds, deathCost, staticRel) {
+    const me = nextPlayers[meIdx];
+    if (!me || !me.alive || me.invuln > 350) return 0;
+    const mh = me.body[0];
+    scratch.ensure(cols * rows);
+    const relMe = buildMultiReleaseGrid(cols, rows, nextPlayers, meIdx, obstacles, stepMs, bounds, scratch.relMe, staticRel);
+    let exits = 0;
+    for (let k = 0; k < 4; k++) {
+      const ex = mh.x + ORTHO[k][0], ey = mh.y + ORTHO[k][1];
+      if (!outOfBounds(ex, ey, cols, rows, bounds) && relMe[ey * cols + ex] <= 1) exits++;
+    }
+    if (exits === 0) return deathCost * 0.92;
+    const myTail = me.body[me.body.length - 1];
+    const cap = Math.min(cols * rows, Math.max(me.body.length + 6, 24));
+    const ff = timeAwareFloodFill(cols, rows, mh.x, mh.y, relMe, cap, myTail.y * cols + myTail.x, true);
+    if (ff.count < me.body.length && !ff.reachedTarget) return deathCost * 0.85;
+    return 0;
+  }
+
   // Recursive Alpha-Beta adversarial lookahead (Bellman-discounted per ply, mode-aware!)
   function searchApexTree(cols, rows, players, meIdx, threat0Idx, secIndices, foods, obstacles, obsGrid, stepMs, depth, pliesElapsed, alpha, beta, topFoods, timeLeft, oppDangerAll, bounds, modeCtx) {
     const me = players[meIdx];
@@ -2070,7 +2116,8 @@
         } else if (sim.mDead) {
           val = -deathCost * disc;
         } else if (sim.oDead) {
-          val = (killReward + (sim.mAte ? eatValMe : 0)) * disc;
+          const selfPen = postKillSelfPenalty(cols, rows, sim.nextPlayers, meIdx, obstacles, stepMs, bounds, deathCost, modeCtx ? modeCtx.staticRel : null);
+          val = (killReward + (sim.mAte ? eatValMe : 0) - selfPen) * disc;
         } else {
           const stepGain = ((sim.mAte ? eatValMe : 0) - (sim.oAte ? eatValOpp : 0)) * disc;
           val = stepGain + searchApexTree(
@@ -2103,9 +2150,11 @@
     const isFFA = livingN >= 3;
     const bm = getLiveBoundsMetrics(cols, rows, bounds);
     const hx = me.body[0].x, hy = me.body[0].y;
-    scratch.ensure(cols * rows);
+    const nCells = cols * rows;
+    scratch.ensure(nCells);
     const staticRel = buildStaticReleaseGrid(cols, rows, obstacles, bounds, scratch.staticRel);
-    const obsGrid = new Uint8Array(cols * rows);
+    const obsGrid = scratch.obsGrid;
+    obsGrid.fill(0, 0, nCells);
     stampBounds(obsGrid, cols, rows, bounds, 1);
     stampObstacles(obsGrid, cols, rows, obstacles);
 
@@ -2122,16 +2171,16 @@
     opps.sort((a, b) => a.dist - b.dist);
 
     const survFood = isSurvival
-      ? evalSurvivalFoodProfile(me.body.length, bm.area, decayInterval || 0, decayAmount || 2, decaySoon, !!suddenDeath, oppMinLen)
+      ? evalSurvivalFoodProfile(me.body.length, bm.area, decayInterval || 0, decayAmount || 1, decaySoon, !!suddenDeath, oppMinLen)
       : { safeLen: 999, foodScale: 1.0, eatBonus: 0, avoidFood: false, urgent: false };
 
-    // 1) Safe-landing shield sprint (food rush when hungry/Timed, center positioning when well-fed in Survival)
-    const shieldRes = chooseShieldSprint(cols, rows, players, meIdx, foods, obstacles, dt, bounds, survFood.avoidFood);
+    // 1) Safe-landing shield sprint (food rush when hungry/Timed, center/border-safe positioning when shielded in Survival)
+    const shieldRes = chooseShieldSprint(cols, rows, players, meIdx, foods, obstacles, dt, bounds, survFood.avoidFood, !!shrinkSoon, shrinkDelta);
     if (shieldRes) return shieldRes;
 
-    const lethalMe = buildMultiLethal(cols, rows, players, meIdx, false, obstacles, bounds);
+    const lethalMe = buildMultiLethal(cols, rows, players, meIdx, false, obstacles, bounds, scratch.lethalMe);
     blockReverseCell(lethalMe, cols, rows, me);
-    const blockedOpp = buildOppBlockedGrid(cols, rows, players, meIdx, obstacles, bounds);
+    const blockedOpp = buildOppBlockedGrid(cols, rows, players, meIdx, obstacles, bounds, scratch.blockedOpp);
 
     const threat0Idx = opps.length ? opps[0].idx : -1;
     const threatDist = opps.length ? opps[0].dist : 999;
@@ -2140,8 +2189,10 @@
       if (opps[k].dist <= 8) secIndices.push(opps[k].idx);
     }
 
-    const oppDangerAll = new Uint8Array(cols * rows);
-    const oppConverge = (isSurvival && isFFA && me.invuln <= dt * 2) ? new Uint8Array(cols * rows) : null;
+    const oppDangerAll = scratch.oppDangerAll;
+    oppDangerAll.fill(0, 0, nCells);
+    const oppConverge = (isSurvival && isFFA && me.invuln <= dt * 2) ? scratch.oppConverge : null;
+    if (oppConverge) oppConverge.fill(0, 0, nCells);
     if (me.invuln <= dt * 2) {
       for (let i = 0; i < N; i++) {
         if (i === meIdx || !players[i].alive || players[i].invuln > dt * 2) continue;
@@ -2237,7 +2288,7 @@
       const deepDist = isSurvival ? 5 : 4;
       const searchDepth = (aliveCount <= 2 && threatDist <= deepDist) ? 4 : ((aliveCount <= 4 && threatDist <= deepDist) ? 3 : 2);
 
-      const lethalThreat = buildMultiLethal(cols, rows, players, threat0Idx, false, obstacles, bounds);
+      const lethalThreat = buildMultiLethal(cols, rows, players, threat0Idx, false, obstacles, bounds, scratch.lethalThreat);
       const oDirs = relDirs(threat0.dir);
       const oppLegal = oDirs.filter(od => {
         const ox = threat0.body[0].x + od[0], oy = threat0.body[0].y + od[1];
@@ -2263,8 +2314,9 @@
           } else if (sim1.mDead) {
             val = -deathCost;
           } else if (sim1.oDead) {
-            val = killReward + (sim1.mAte ? eatValMe : 0);
-            killLine = true;
+            const selfPen = postKillSelfPenalty(cols, rows, sim1.nextPlayers, meIdx, obstacles, dt, bounds, deathCost, staticRel);
+            val = killReward + (sim1.mAte ? eatValMe : 0) - selfPen;
+            if (selfPen === 0) killLine = true;
           } else {
             const stepGain = (sim1.mAte ? eatValMe : 0) - (sim1.oAte ? eatValOpp : 0);
             val = stepGain + searchApexTree(
@@ -2310,8 +2362,8 @@
         if (sim.mDead) continue;
 
         const nextMe = sim.nextPlayers[meIdx];
-        const nextLethal = buildMultiLethal(cols, rows, sim.nextPlayers, meIdx, false, obstacles, bounds);
-        const nextBlockedOpp = buildOppBlockedGrid(cols, rows, sim.nextPlayers, meIdx, obstacles, bounds);
+        const nextLethal = buildMultiLethal(cols, rows, sim.nextPlayers, meIdx, false, obstacles, bounds, scratch.nextLethal);
+        const nextBlockedOpp = buildOppBlockedGrid(cols, rows, sim.nextPlayers, meIdx, obstacles, bounds, scratch.nextBlockedOpp);
         const relMe = buildMultiReleaseGrid(cols, rows, sim.nextPlayers, meIdx, obstacles, dt, bounds, scratch.relMe, staticRel);
         const myTail = nextMe.body[nextMe.body.length - 1];
         const cap = Math.min(cols * rows, Math.max(nextMe.body.length * 2 + 24, 140));
@@ -2359,12 +2411,12 @@
           if (dCenterOpp + 1 < dCenterMe) score -= isSurvival ? 380 : 180;
         }
 
-        // Deliberate opponent wall-off & restriction in Survival (and close Timed approaches)
+        // Deliberate opponent wall-off & restriction in Survival (and nearby Timed approaches)
         let squeezing = false, lootStage = false;
-        if (isSurvival && threat0Idx >= 0 && threatDist <= 16) {
-          const rest = evalOppRestriction(cols, rows, sim.nextPlayers, threat0Idx, obstacles, dt, bounds, killReward, true, staticRel);
-          score += rest.score;
-          if (rest.trapped || rest.oppArea < 24) squeezing = true;
+        if (threat0Idx >= 0 && ((isSurvival && threatDist <= 16) || (!isSurvival && threatDist <= 9))) {
+          const rest = evalOppRestriction(cols, rows, sim.nextPlayers, threat0Idx, obstacles, dt, bounds, killReward, isSurvival, staticRel);
+          score += isSurvival ? rest.score : rest.score * 0.55;
+          if (rest.trapped || rest.oppArea < (isSurvival ? 24 : 16)) squeezing = true;
         }
         if (dyingTargets.length && !modeCtx.avoidFood && myFF.count >= nextMe.body.length && !oppDangerAll[ny * cols + nx]) {
           let bestLoot = 0;
@@ -2682,7 +2734,7 @@
           for (let k = 0; k < n; k++) {
             const idx = n === 1 ? 0 : Math.floor((k * (spots.length - 1)) / (n - 1));
             const pt = spots[idx];
-            foods.push({ x: pt.x, y: pt.y });
+            foods.push({ x: pt.x, y: pt.y, drop: true });
             taken.add(pt.x + ',' + pt.y);
           }
         }

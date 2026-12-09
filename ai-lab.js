@@ -35,7 +35,9 @@
   }
   const origToggleLab = window.snakeLabState.toggleLab.bind(window.snakeLabState);
   window.snakeLabState.toggleLab = function () { origToggleLab(); syncLabTimer(); };
-  labClose.addEventListener('click', () => { labClose.blur(); lab.hidden = true; syncLabTimer(); });
+  const origCloseLab = window.snakeLabState.closeLab.bind(window.snakeLabState);
+  window.snakeLabState.closeLab = function () { origCloseLab(); syncLabTimer(); };
+  labClose.addEventListener('click', () => { labClose.blur(); window.snakeLabState.closeLab(); });
   tabs.forEach(tab => tab.addEventListener('click', () => {
     tab.blur();
     const target = tab.dataset.labTab;

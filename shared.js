@@ -114,6 +114,11 @@ window.snakeLabState = {
     const el = document.getElementById('ai-lab');
     if (!el) return;
     el.hidden = !el.hidden;
+  },
+  closeLab() {
+    const el = document.getElementById('ai-lab');
+    if (!el || el.hidden) return;
+    el.hidden = true;
   }
 };
 // Fast typed-array respawn body placer shared by 1P Timed and Multiplayer.
