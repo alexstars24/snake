@@ -412,8 +412,6 @@
           updateLength();
         }
       }
-    } else if (!sprintingNow) {
-      sprintBurn = 0;
     }
     syncSprintMode();
   }

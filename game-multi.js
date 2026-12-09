@@ -961,7 +961,7 @@
     const suddenDeath = isSuddenDeath();
     if (lastAIDebugs.length !== N) lastAIDebugs = new Array(N).fill(null);
     const aiState = {
-      cols, rows, players, foods, obstacles, timeLeft, stepMs,
+      cols, rows, players, foods, obstacles, timeLeft, stepMs, stepping,
       bounds, shrinkSoon, shrinkDelta, shrinkLeft: canShrinkMore() ? shrinkLeft : 0,
       decaySoon, decayLeft: (dp && decayPhase === 'active') ? decayLeft : 0,
       decayInterval, decayAmount, suddenDeath, mode: multiMode,
@@ -1070,8 +1070,6 @@
           }
           if (p.body.length < SPRINT_MIN_LEN) { p.sprinting = false; p.aiSprint = false; }
         }
-      } else if (!p.sprinting) {
-        p.sprintBurn = 0;
       }
     }
     if (anyDeath) audio.end();
@@ -1309,7 +1307,7 @@
           if (p.body.length >= SPRINT_MIN_LEN) {
             p.sprinting = isHumanRole(p.role) ? humanWantsSprint(i) : !!p.aiSprint;
           } else {
-            p.sprinting = false; p.aiSprint = false; p.sprintBurn = 0;
+            p.sprinting = false; p.aiSprint = false;
           }
           p.movePhase += p.sprinting ? 3 : 2;
           if (p.movePhase >= 6) {
