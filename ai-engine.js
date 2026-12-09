@@ -1020,10 +1020,81 @@
     return 5200 + needed * 600;
   }
 
+  // Exact Survival crash-life count under floor(L/2) halving (<2 = out): 2-3 -> 1, 4-7 -> 2, 8-15 -> 3, 16-31 -> 4, 32+ -> 5.
+  function crashLives(len) {
+    if (len < 2) return 0;
+    let l = len, k = 0;
+    while (l >= 2) { k++; l = l >> 1; }
+    return k;
+  }
+
+  // Unified Win-Probability valuation of a mutual head-on collision (shared by Minimax root & tree):
+  // Optimal's goal is strictly WINNING — it will deliberately sacrifice a crash when doing so wins outright,
+  // drops a 1v1 Survival rival to 1-hit lethal while keeping a safe buffer, locks a final-3s Timed win,
+  // or swings a trailing Timed match against a much longer leader.
+  function evalHeadOnValue(me, opp, modeCtx, timeLeft) {
+    const isSurvival = !!(modeCtx && modeCtx.isSurvival);
+    const isFFA = !!(modeCtx && modeCtx.isFFA);
+    const deathCost = modeCtx ? modeCtx.deathCost : 24000;
+    const killReward = modeCtx ? modeCtx.killReward : 20000;
+    if (!opp) return { val: -deathCost, killLine: false };
+
+    if (isSurvival) {
+      if (modeCtx && modeCtx.livingN === 2) {
+        const myLives = crashLives(me.body.length);
+        const oppLives = crashLives(opp.body.length);
+        // 1v1 instant checkmate: opp eliminated immediately while we survive
+        if (myLives >= 2 && oppLives === 1) {
+          return { val: killReward * 1.45, killLine: true };
+        }
+        // 1v1 attrition sacrifice: >=2 crash-life advantage knocks opp straight to 1-hit lethal (or sheds bloat + gains 2s shield in Final 10x10)
+        if (myLives >= oppLives + 2) {
+          return { val: killReward * (modeCtx.suddenDeath ? 0.65 : 0.34), killLine: true };
+        }
+        if (modeCtx.suddenDeath && myLives > oppLives && me.body.length >= 18) {
+          return { val: killReward * 0.28, killLine: false };
+        }
+        return { val: killReward * 0.20 - deathCost * 1.10, killLine: false };
+      }
+      // In 3+ snake Survival FFA, mutual crashes gift third parties free corpses and survival time
+      return { val: killReward * 0.20 - deathCost * 1.15, killLine: false };
+    }
+
+    // Timed mode: only relative lead at 0:00 decides victory!
+    const myLoss = multiCrashLoss(me.body.length);
+    const oppLoss = multiCrashLoss(opp.body.length);
+    const netSwing = oppLoss - myLoss;
+    const leadMargin = modeCtx ? (modeCtx.leadMargin || 0) : (me.body.length - opp.body.length);
+    const keyRival = !isFFA || !!(modeCtx && modeCtx.oppIsKeyRival);
+    const tLeft = typeof timeLeft === 'number' ? timeLeft : 999999;
+
+    // Final-3s Respawn-Lock Checkmate (1v1): crashing locks both snakes out until 0:00 — guarantees victory if ahead post-crash!
+    if (!isFFA && tLeft <= 2900 && (me.body.length - myLoss) > (opp.body.length - oppLoss)) {
+      return { val: killReward * 1.35, killLine: true };
+    }
+    // Leading comfortably late: never risk throwing the lead away
+    if (tLeft <= 15000 && leadMargin >= 4) {
+      return { val: -deathCost * 1.55, killLine: false };
+    }
+    // Trailing against the key rival (leader) who is longer: trading crashes swings relative score in our favor!
+    if (keyRival && leadMargin <= 0 && netSwing >= 2) {
+      const urg = tLeft <= 20000 ? 1.45 : 1.0;
+      const oppCost = isFFA ? 2400 : 750;
+      const val = (netSwing * 1900 - oppCost) * urg;
+      return { val, killLine: val > 1200 };
+    }
+    if (!isFFA) {
+      const val = netSwing * 2000 - (leadMargin > 0 ? 4400 : 1800);
+      return { val, killLine: false };
+    }
+    // Timed FFA non-winning head-on: third parties farm freely during our 3s respawn
+    return { val: (oppLoss * (keyRival ? 0.6 : 0.25) - myLoss * 1.35 - 3.0) * 2000, killLine: false };
+  }
+
   // Length-as-Life Survival food utility:
-  // Crash halves length (floor(L/2); <2 = eliminated), so 2-3 is 1-hit lethal, 4-7 = 1 crash buffer,
-  // 8-15 = 2 buffers, 16-31 = 3 buffers. Actively grows & denies Final 10x10 food; only eases off when clearly ahead and oversized for the box.
-  function evalSurvivalFoodProfile(len, liveArea, decayInterval, decayAmount, decaySoon, suddenDeath, oppMinLen, oppMaxLen) {
+  // Crash halves length (floor(L/2); <2 = eliminated), so 2-3 is 1-hit lethal, 4-7 = 2 lives, 8-15 = 3 lives, 16-31 = 4 lives.
+  // Rewards crossing power-of-2 crash-life thresholds (4, 8, 16) and exact Decay survival urgency.
+  function evalSurvivalFoodProfile(len, liveArea, decayInterval, decayAmount, decaySoon, suddenDeath, oppMinLen, oppMaxLen, decayTicks) {
     const hasDecay = decayInterval > 0;
     const drain15 = hasDecay ? (15000 / decayInterval) * (decayAmount || 1) : 0;
     const targetLen = liveArea > 320
@@ -1031,11 +1102,13 @@
       : Math.max(12, Math.min(16, Math.round(liveArea * 0.11 + drain15 * 0.35)));
     // Length 2-3 is 1-hit lethal (any crash or decay at 2 eliminates immediately)
     if (len <= 3) {
-      return { safeLen: targetLen, foodScale: (decaySoon || len <= 2) ? 3.8 : 2.6, eatBonus: 0, avoidFood: false, urgent: true };
+      const imminentStarve = len <= 2 && decayTicks > 0 && decayTicks <= 28;
+      return { safeLen: targetLen, foodScale: imminentStarve ? 5.5 : ((decaySoon || len <= 2) ? 3.8 : 2.6), eatBonus: 0, avoidFood: false, urgent: true };
     }
-    // Length 4-7 only survives 1 crash -> strongly push past 8
+    // Length 4-7 has 2 crash lives -> strongly push across the 8-length (3-life) threshold!
     if (len <= 7) {
-      return { safeLen: targetLen, foodScale: (decaySoon && hasDecay) ? 2.1 : 1.65, eatBonus: 0, avoidFood: false, urgent: !!(decaySoon && len <= 4) };
+      const milestoneBoost = len >= 6 ? 0.38 : 0;
+      return { safeLen: targetLen, foodScale: ((decaySoon && hasDecay) ? 2.1 : 1.65) + milestoneBoost, eatBonus: 0, avoidFood: false, urgent: !!(decaySoon && len <= 4) };
     }
     // In Final 10x10 zone, keep contesting & denying the sole food unless genuinely filling >24% of the box
     if (suddenDeath) {
@@ -1044,12 +1117,13 @@
       }
       const oppFragile = oppMinLen > 0 && oppMinLen <= 6;
       const behindOpp = oppMaxLen > 0 && len <= oppMaxLen + 4;
-      const scale = (oppFragile || behindOpp) ? 1.35 : (len < 18 ? 1.15 : 0.90);
+      const scale = (oppFragile || behindOpp) ? 1.38 : (len < 18 ? 1.15 : 0.90);
       return { safeLen: targetLen, foodScale: scale, eatBonus: 0, avoidFood: false, urgent: false };
     }
     if (len < targetLen) {
       const frac = 1 - (len - 7) / Math.max(6, targetLen - 6);
-      return { safeLen: targetLen, foodScale: Math.max(0.85, 1.35 * frac), eatBonus: 0, avoidFood: false, urgent: false };
+      const milestoneBoost = (len === 14 || len === 15) ? 0.25 : 0;
+      return { safeLen: targetLen, foodScale: Math.max(0.85, 1.35 * frac + milestoneBoost), eatBonus: 0, avoidFood: false, urgent: false };
     }
     // Only actively avoid food when both oversized for the live arena AND comfortably ahead of every opponent
     const maxComfort = Math.min(26, Math.max(16, Math.round(liveArea * 0.14)));
@@ -2091,8 +2165,9 @@
     const disc = gPow(pliesElapsed);
     const eatValMe = isSurvival ? (modeCtx.avoidFood ? modeCtx.eatBonus : FOOD_PTS * modeCtx.foodScale) : FOOD_PTS;
     const eatValOpp = isSurvival
-      ? (opp && opp.body.length <= 4 ? (modeCtx.suddenDeath ? 2600 : 1900) : (modeCtx.suddenDeath ? 700 : 120))
-      : (isFFA ? 700 : 1800);
+      ? (opp && opp.body.length <= 2 && (modeCtx.suddenDeath || modeCtx.decaySoon) ? 3800
+         : (opp && opp.body.length <= 4 ? (modeCtx.suddenDeath ? 2800 : 2100) : (modeCtx.suddenDeath ? 750 : 120)))
+      : (isFFA ? (modeCtx && modeCtx.oppIsKeyRival ? 1400 : 550) : 1850);
 
     const myDirs = relDirs(me.dir);
     const primaryField = (topFoods && topFoods.length) ? topFoods[0].field : null;
@@ -2168,10 +2243,7 @@
         const shrinkKillMe = !!(meNextH && modeCtx && modeCtx.shrinkSoon && (pliesElapsed + 1) >= modeCtx.shrinkTicks && isWarningEdge(meNextH.x, meNextH.y, modeCtx.bm, modeCtx.shrinkDelta));
         let val;
         if (sim.mHeadOn) {
-          const checkmate1v1 = isSurvival && modeCtx && modeCtx.livingN === 2 && me.body.length >= 4 && opp && opp.body.length <= 3;
-          val = checkmate1v1
-            ? (killReward * 1.15) * disc
-            : (isSurvival ? (killReward * 0.25 - deathCost * 1.05) : (killReward * (isFFA ? 0.45 : 0.72) - deathCost)) * disc;
+          val = evalHeadOnValue(me, opp, modeCtx, timeLeft).val * disc;
         } else if (sim.mDead || shrinkKillMe) {
           val = -deathCost * disc;
         } else if (sim.oDead) {
@@ -2200,9 +2272,10 @@
   }
 
   function chooseMultiOptimal(state, meIdx, opts) {
-    const { cols, rows, players, foods, timeLeft, obstacles, stepMs, bounds, shrinkSoon, shrinkDelta, shrinkLeft, decaySoon, decayInterval, decayAmount, suddenDeath, mode } = state;
+    const { cols, rows, players, foods, timeLeft, obstacles, stepMs, bounds, shrinkSoon, shrinkDelta, shrinkLeft, decaySoon, decayLeft, decayInterval, decayAmount, suddenDeath, mode } = state;
     const dt = stepMs || 100;
     const shrinkTicks = (shrinkSoon && typeof shrinkLeft === 'number' && shrinkLeft > 0) ? Math.ceil(shrinkLeft / dt) : (shrinkSoon ? 10 : 999);
+    const decayTicks = (typeof decayLeft === 'number' && decayLeft > 0) ? Math.ceil(decayLeft / dt) : 0;
     const me = players[meIdx];
     const N = players.length;
     const isSurvival = mode === 'survival';
@@ -2233,7 +2306,7 @@
     opps.sort((a, b) => a.dist - b.dist);
 
     const survFood = isSurvival
-      ? evalSurvivalFoodProfile(me.body.length, bm.area, decayInterval || 0, decayAmount || 1, decaySoon, !!suddenDeath, oppMinLen, oppMaxLen)
+      ? evalSurvivalFoodProfile(me.body.length, bm.area, decayInterval || 0, decayAmount || 1, decaySoon, !!suddenDeath, oppMinLen, oppMaxLen, decayTicks)
       : { safeLen: 999, foodScale: 1.0, eatBonus: 0, avoidFood: false, urgent: false };
 
     // 1) Safe-landing shield sprint (food rush when hungry/Timed, center/border-safe positioning when shielded in Survival)
@@ -2308,6 +2381,20 @@
     const myLoss = multiCrashLoss(me.body.length);
     const oppLoss = threat0 ? multiCrashLoss(threat0.body.length) : 2;
 
+    // Standings & key-rival tracking so Optimal plays strictly to WIN (not just farm raw length!)
+    let bestOppLen = 0, keyRivalIdx = -1;
+    for (let i = 0; i < N; i++) {
+      if (i === meIdx) continue;
+      if (isSurvival && players[i].eliminated) continue;
+      const l = players[i].alive ? players[i].body.length : players[i].nextLength;
+      if (l > bestOppLen) { bestOppLen = l; keyRivalIdx = i; }
+    }
+    const leadMargin = me.body.length - bestOppLen;
+    const oppIsKeyRival = !isFFA || (threat0Idx >= 0 && (threat0Idx === keyRivalIdx || (threat0 && threat0.body.length >= bestOppLen - 4)));
+    const tLeftNum = typeof timeLeft === 'number' ? timeLeft : 999999;
+    const leadingLate = !isSurvival && tLeftNum <= 15000 && leadMargin >= 4;
+    const trailingLate = !isSurvival && tLeftNum <= 20000 && leadMargin <= 0;
+
     let deathCost, killReward;
     if (isSurvival) {
       // Length-as-Life economics: <=3 is 1-hit elimination (absolute survival priority), 4-7 drops to 1-hit lethal, 8-15 drops to 4-7, 16+ leaves 8+
@@ -2320,13 +2407,18 @@
       deathCost = baseDeath * ffaDeathMult;
       killReward = baseKill * ffaKillMult;
     } else {
-      deathCost = (myLoss + 2.5 + (isFFA ? myLoss * 0.4 : 0)) * 2000;
-      killReward = (oppLoss * (isFFA ? 0.9 : 1.0) + 2.5) * 2000;
+      const baseD = (myLoss + 2.5 + (isFFA ? myLoss * 0.4 : 0)) * 2000;
+      const baseK = (oppLoss * (isFFA ? 0.9 : 1.0) + 2.5) * 2000;
+      const dMult = leadingLate ? 2.2 : (trailingLate && leadMargin <= -4 ? 0.72 : 1.0);
+      const kMult = isFFA ? (oppIsKeyRival ? (trailingLate ? 1.65 : 1.2) : 0.45) : (trailingLate ? 1.45 : 1.0);
+      deathCost = baseD * dMult;
+      killReward = baseK * kMult;
     }
 
     const modeCtx = {
       isSurvival, isFFA, livingN, bm, shrinkSoon: !!shrinkSoon, shrinkDelta: shrinkDelta || null, shrinkTicks,
-      suddenDeath: !!suddenDeath, aliveCount: aliveN, staticRel,
+      decaySoon: !!decaySoon, decayTicks, suddenDeath: !!suddenDeath, aliveCount: aliveN, staticRel,
+      leadMargin, oppIsKeyRival, leadingLate, trailingLate,
       deathCost, killReward,
       foodScale: survFood.foodScale,
       eatBonus: survFood.eatBonus,
@@ -2334,12 +2426,13 @@
       urgent: survFood.urgent
     };
 
-    const clashLimit = isSurvival ? (bm.area <= 260 ? 8 : 7) : 5;
+    const clashLimit = isSurvival ? (bm.area <= 260 ? 8 : 7) : (trailingLate && oppIsKeyRival ? 6 : 5);
     const clashRange = threat0 && threat0.alive && threatDist <= clashLimit && me.invuln <= 400 && threat0.invuln <= 600;
-    const eatValMe = isSurvival ? (modeCtx.avoidFood ? modeCtx.eatBonus : FOOD_PTS * modeCtx.foodScale) : FOOD_PTS;
+    const eatValMe = isSurvival ? (modeCtx.avoidFood ? modeCtx.eatBonus : FOOD_PTS * modeCtx.foodScale) : (trailingLate ? FOOD_PTS * 1.35 : FOOD_PTS);
     const eatValOpp = isSurvival
-      ? (threat0 && threat0.body.length <= 4 ? (suddenDeath ? 2600 : 1900) : (suddenDeath ? 700 : 120))
-      : (isFFA ? 700 : 1800);
+      ? (threat0 && threat0.body.length <= 2 && (suddenDeath || decaySoon) ? 3800
+         : (threat0 && threat0.body.length <= 4 ? (suddenDeath ? 2800 : 2100) : (suddenDeath ? 750 : 120)))
+      : (isFFA ? (oppIsKeyRival ? 1400 : 550) : 1850);
 
     let bestMove = null;
     let intent = 'Bellman tour';
@@ -2369,7 +2462,8 @@
           ? (shrinkEdgePenalty(nx, ny, bm, shrinkDelta, true, shrinkTicks, deathCost, md)
              - (curWarnDepthC > 0 && warnEdgeDepth(nx, ny, bm, shrinkDelta) < curWarnDepthC ? 4500 : 0))
           : 0;
-        const closeHeadRiskPen = (isSurvival && threatDist <= 3 && oppDangerAll[ny * cols + nx] && !(livingN === 2 && me.body.length >= 4 && threat0 && threat0.body.length <= 3)) ? 1800 : 0;
+        const headOnEval0 = evalHeadOnValue(me, threat0, modeCtx, timeLeft);
+        const closeHeadRiskPen = (isSurvival && threatDist <= 3 && oppDangerAll[ny * cols + nx] && headOnEval0.val < 0) ? 1800 : 0;
 
         let worstVal = Infinity;
         let avgSum = 0;
@@ -2379,11 +2473,8 @@
           const sim1 = simulateApexStep(cols, rows, players, meIdx, threat0Idx, secIndices, md, oppPool[j], foods, obsGrid, dt, bounds);
           let val;
           if (sim1.mHeadOn) {
-            const checkmate1v1 = isSurvival && livingN === 2 && me.body.length >= 4 && threat0 && threat0.body.length <= 3;
-            val = checkmate1v1
-              ? (killReward * 1.15)
-              : (isSurvival ? (killReward * 0.25 - deathCost * 1.05) : (killReward * (isFFA ? 0.45 : 0.72) - deathCost));
-            if (checkmate1v1) killLine = true;
+            val = headOnEval0.val;
+            if (headOnEval0.killLine) killLine = true;
           } else if (sim1.mDead || shrinkKill1) {
             val = -deathCost;
           } else if (sim1.oDead) {
@@ -3173,7 +3264,8 @@
         if (!p.alive) return null;
         const res = chooseMulti(engineIds[i], {
           cols: c, rows: r, players, foods, obstacles, timeLeft: 999999, stepMs: dt,
-          bounds, shrinkSoon, shrinkDelta, shrinkLeft: canShrink() ? shrinkLeft : 0, decaySoon,
+          bounds, shrinkSoon, shrinkDelta, shrinkLeft: canShrink() ? shrinkLeft : 0,
+          decaySoon, decayLeft: (dc && decayPhase === 'active') ? decayLeft : 0,
           decayInterval: dc ? dc.interval : 0, decayAmount: dc ? dc.amount : 0, suddenDeath: sdStart >= 0, mode: 'survival'
         }, i, null);
         p.dir = res.dir;
