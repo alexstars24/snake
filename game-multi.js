@@ -47,10 +47,10 @@
   const AI_TIERS = ['easy', 'medium', 'hard', 'optimal'];
   const TIER_LABEL = { easy:'Novice', medium:'Skilled', hard:'Master', optimal:'Optimal' };
   const TIER_TIP = {
-    easy:    'Novice · Casual human beginner (~200–300 ms fluctuating lag, wide focus swings, smooth L-path BFS with variable turn overshoot & 4–9 cell check).',
-    medium:  'Skilled · Solid human player (~100–200 ms lag with moderate focus swings, eyeballs opponent food races, smooth L-path BFS & 12–20 cell safety).',
-    hard:    'Master · Sharp competitive player (0 ms reflex with subtle tempo swings, exact Voronoi + 2-food clusters, cut-off blocking, tail-safe flood-fill & contested sprints).',
-    optimal: 'Optimal · Pure optimal Apex engine (zero delay, zero variance: exact release grids, expiring-border food snatching, border-pin/chokepoint traps, 3-food horizon-exact Bellman tours, starvation denial, 5-ply Alpha-Beta & winning sacrifice trades).'
+    easy:    'Novice · Casual human beginner (clear immediate sight, greedy nearest-apple tunnel vision, short 6–11 cell lookahead, misses opponent side cut-offs & occasionally turns late on open straights).',
+    medium:  'Skilled · Solid human player (real-time sight, length-scaled pocket & tail check, Manhattan eyeball opponent races, FFA crowd avoidance, watches opponent forward lanes & close-range turns).',
+    hard:    'Master · Sharp competitive player (exact Voronoi + 2-food clusters, Timed 0:00 clock horizon, expiring-border awareness, length-scaled post-move tail-safe & chamber-split checks, safe shield landing & 2-step sprint reading).',
+    optimal: 'Optimal · Pure optimal Apex engine (zero variance: survival-first economics, sprint- & food-aware release grids, anti-wall-pin defense, alcove trap & respawn-ghost awareness, 3-food Bellman tours, 3–5 ply Alpha-Beta & winning checkmate trades).'
   };
   const CONFIG_STORAGE = 'snake-multi-config-v1';
   const START_SPEED = 10, MAX_SPEED = 14;
