@@ -925,7 +925,8 @@
     const debugs = new Array(N).fill(null);
     const aiState = {
       cols, rows, players, foods, obstacles, timeLeft, stepMs,
-      bounds, shrinkSoon, shrinkDelta, decaySoon, decayInterval, decayAmount, suddenDeath, mode: multiMode
+      bounds, shrinkSoon, shrinkDelta, shrinkLeft: canShrinkMore() ? shrinkLeft : 0,
+      decaySoon, decayInterval, decayAmount, suddenDeath, mode: multiMode
     };
     const aiOpts = { overlay: window.snakeLabState.overlay.enabled };
     const info = players.map((p, i) => {

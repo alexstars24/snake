@@ -164,14 +164,15 @@
       stampObstacles(grid, cols, rows, obstacles);
       return grid;
     }
-    // Protected snakes pass through both snakes and obstacles (walls & closed shrinking borders still kill); respect again 400ms before expiry.
-    if (!ignoreInvulnSafety && me.invuln > 400) return grid;
+    // Protected snakes pass through both snakes and obstacles (walls & closed shrinking borders still kill);
+    // match game-multi.js exact rule (`invuln > 0`) so 1-step legal move filtering never blocks a legal pass-through escape.
+    if (!ignoreInvulnSafety && me.invuln > 0) return grid;
     stampObstacles(grid, cols, rows, obstacles);
 
     for (let pi = 0; pi < players.length; pi++) {
       const p = players[pi];
       if (!p.alive) continue;
-      if (pi !== meIdx && !ignoreInvulnSafety && p.invuln > 400) continue;
+      if (pi !== meIdx && !ignoreInvulnSafety && p.invuln > 0) continue;
       const end = hasDuplicateTail(p.body) ? p.body.length : p.body.length - 1;
       for (let i = 0; i < end; i++) {
         const c = p.body[i];
@@ -999,39 +1000,72 @@
     return x === bm.minX || x === bm.maxX || y === bm.minY || y === bm.maxY;
   }
 
+  // Distance inward (in cells) from a collapsing warning strip to the next safe inner arena (0 = already safe).
+  function warnEdgeDepth(x, y, bm, sd) {
+    const dx = sd ? sd.dx : 1;
+    const dy = sd ? sd.dy : 1;
+    let d = 0;
+    if (dx > 0) {
+      if (x < bm.minX + dx) d = Math.max(d, (bm.minX + dx) - x);
+      else if (x > bm.maxX - dx) d = Math.max(d, x - (bm.maxX - dx));
+    }
+    if (dy > 0) {
+      if (y < bm.minY + dy) d = Math.max(d, (bm.minY + dy) - y);
+      else if (y > bm.maxY - dy) d = Math.max(d, y - (bm.maxY - dy));
+    }
+    return d;
+  }
+
+  // Time-scaled penalty for stepping onto a collapsing shrink warning strip (strictly overrides food before collapse!).
+  function shrinkEdgePenalty(x, y, bm, sd, shrinkSoon, shrinkTicks, deathCost) {
+    if (!shrinkSoon) return 0;
+    const depth = warnEdgeDepth(x, y, bm, sd);
+    if (depth <= 0) return 0;
+    if (shrinkTicks <= depth + 6) return deathCost * 0.94 + depth * 1200;
+    if (shrinkTicks <= 18) return Math.max(13500, deathCost * 0.52) + depth * 900;
+    return 5200 + depth * 600;
+  }
+
   // Length-as-Life Survival food utility:
-  // Crash halves length (floor(L/2); <2 = eliminated), so length 2-3 is 1-hit lethal, 4-7 = 1 crash buffer,
-  // 8-15 = 2 buffers, 16-31 = 3 buffers. Actively grows long for armor & Decay reserve, only curbing extreme bloat in tiny shrunken boxes.
-  function evalSurvivalFoodProfile(len, liveArea, decayInterval, decayAmount, decaySoon, suddenDeath, oppMinLen) {
+  // Crash halves length (floor(L/2); <2 = eliminated), so 2-3 is 1-hit lethal, 4-7 = 1 crash buffer,
+  // 8-15 = 2 buffers, 16-31 = 3 buffers. Actively grows & denies Final 10x10 food; only eases off when clearly ahead and oversized for the box.
+  function evalSurvivalFoodProfile(len, liveArea, decayInterval, decayAmount, decaySoon, suddenDeath, oppMinLen, oppMaxLen) {
     const hasDecay = decayInterval > 0;
     const drain15 = hasDecay ? (15000 / decayInterval) * (decayAmount || 1) : 0;
     const targetLen = liveArea > 320
-      ? Math.min(28, Math.max(16, Math.round(liveArea * 0.045 + drain15 * 0.6)))
-      : Math.max(12, Math.min(18, Math.round(liveArea * 0.125 + drain15 * 0.4)));
+      ? Math.min(22, Math.max(16, Math.round(liveArea * 0.036 + drain15 * 0.55)))
+      : Math.max(12, Math.min(16, Math.round(liveArea * 0.11 + drain15 * 0.35)));
     // Length 2-3 is 1-hit lethal (any crash or decay at 2 eliminates immediately)
     if (len <= 3) {
-      return { safeLen: targetLen, foodScale: (decaySoon || len <= 2) ? 4.0 : 2.8, eatBonus: 0, avoidFood: false, urgent: true };
+      return { safeLen: targetLen, foodScale: (decaySoon || len <= 2) ? 3.8 : 2.6, eatBonus: 0, avoidFood: false, urgent: true };
     }
     // Length 4-7 only survives 1 crash -> strongly push past 8
     if (len <= 7) {
       return { safeLen: targetLen, foodScale: (decaySoon && hasDecay) ? 2.1 : 1.65, eatBonus: 0, avoidFood: false, urgent: !!(decaySoon && len <= 4) };
     }
+    // In Final 10x10 zone, keep contesting & denying the sole food unless genuinely filling >24% of the box
+    if (suddenDeath) {
+      if (len >= 24) {
+        return { safeLen: targetLen, foodScale: 0, eatBonus: -2200, avoidFood: true, urgent: false };
+      }
+      const oppFragile = oppMinLen > 0 && oppMinLen <= 6;
+      const behindOpp = oppMaxLen > 0 && len <= oppMaxLen + 4;
+      const scale = (oppFragile || behindOpp) ? 1.35 : (len < 18 ? 1.15 : 0.90);
+      return { safeLen: targetLen, foodScale: scale, eatBonus: 0, avoidFood: false, urgent: false };
+    }
     if (len < targetLen) {
       const frac = 1 - (len - 7) / Math.max(6, targetLen - 6);
-      const denyBoost = (suddenDeath && oppMinLen && oppMinLen <= 4) ? 0.55 : 0;
-      return { safeLen: targetLen, foodScale: Math.max(0.75, 1.35 * frac + denyBoost), eatBonus: 0, avoidFood: false, urgent: false };
+      return { safeLen: targetLen, foodScale: Math.max(0.85, 1.35 * frac), eatBonus: 0, avoidFood: false, urgent: false };
     }
-    // In Final 10x10 zone, deny the sole food if an opponent is fragile (<= 4)
-    if (suddenDeath && oppMinLen && oppMinLen <= 4 && len < targetLen + 5) {
-      return { safeLen: targetLen, foodScale: 0.95, eatBonus: 0, avoidFood: false, urgent: false };
-    }
-    // Only actively avoid food when genuinely oversized for a tight shrunken box
-    if ((liveArea <= 220 && len >= targetLen + 6) || len >= targetLen + 10) {
-      const excess = len - targetLen - 4;
-      const pen = -Math.min(3600, excess * (liveArea <= 150 ? 480 : 220));
+    // Only actively avoid food when both oversized for the live arena AND comfortably ahead of every opponent
+    const maxComfort = Math.min(26, Math.max(16, Math.round(liveArea * 0.14)));
+    const safelyAhead = !oppMaxLen || len >= oppMaxLen + 6;
+    if (len >= maxComfort && safelyAhead) {
+      const excess = len - maxComfort + 2;
+      const pen = -Math.min(3200, excess * (liveArea <= 160 ? 360 : 180));
       return { safeLen: targetLen, foodScale: 0, eatBonus: pen, avoidFood: true, urgent: false };
     }
-    return { safeLen: targetLen, foodScale: 0.48, eatBonus: 0, avoidFood: false, urgent: false };
+    return { safeLen: targetLen, foodScale: safelyAhead ? 0.50 : 0.95, eatBonus: 0, avoidFood: false, urgent: false };
   }
 
   function chooseMultiMedium(state, meIdx) {
@@ -1184,12 +1218,12 @@
       if (!p.alive) continue;
       if (pi !== meIdx && p.invuln > dt * 2) continue;
       const len = p.body.length;
-      const dup = hasDuplicateTail(p.body) ? 1 : 0;
       for (let i = 0; i < len; i++) {
         const c = p.body[i];
         if (c.x < 0 || c.x >= cols || c.y < 0 || c.y >= rows) continue;
         const idx = c.y * cols + c.x;
-        const t = len - 1 - i + dup;
+        // Exact vacate step: tail (i = len-1) vacates on step 1; duplicate tail at i = len-2 naturally sets step 2!
+        const t = len - i;
         if (t > rel[idx]) rel[idx] = t;
       }
     }
@@ -1244,7 +1278,7 @@
 
   // Safe-landing shield sprint: slices through snakes & obstacles while shield has plenty of time,
   // stays clear of closing Survival shrink edges (borders still kill shielded snakes), and lands in open space before expiry.
-  function chooseShieldSprint(cols, rows, players, meIdx, foods, obstacles, stepMs, bounds, avoidFood, shrinkSoon, shrinkDelta) {
+  function chooseShieldSprint(cols, rows, players, meIdx, foods, obstacles, stepMs, bounds, avoidFood, shrinkSoon, shrinkDelta, shrinkTicks) {
     const me = players[meIdx];
     const dt = stepMs || 100;
     const shieldTicks = Math.ceil(me.invuln / dt);
@@ -1278,8 +1312,8 @@
 
     const cands = relDirs(me.dir);
 
-    // Late shield (<= 4 ticks left): verify candidate can land cleanly off obstacles/snakes & shrink warning strips
-    if (shieldTicks <= 4) {
+    // Late shield (<= 6 ticks left): verify candidate can land cleanly off obstacles/snakes & shrink warning strips
+    if (shieldTicks <= 6) {
       let best = null;
       const minSafeArea = Math.min(Math.max(me.body.length + 4, 20), 48);
       for (let i = 0; i < 3; i++) {
@@ -1302,7 +1336,7 @@
               const lx = nx + dx, ly = ny + dy;
               if (lx < 0 || lx >= cols || ly < 0 || ly >= rows) continue;
               const li = ly * cols + lx;
-              if (!solid[li] && !landHazard[li]) {
+              if (!solid[li] && !landHazard[li] && !(shrinkSoon && isWarningEdge(lx, ly, bm, shrinkDelta))) {
                 const ff = floodFill(cols, rows, lx, ly, solid, minSafeArea, -1, false, false);
                 if (ff.count >= minSafeArea) { landingOk = true; openArea = ff.count; }
               }
@@ -1316,8 +1350,8 @@
         }
         const ate = foods.some(f => f.x === nx && f.y === ny);
         const dCenter = Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy);
-        const warnPen = (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta)) ? 3200 : 0;
-        const sc = (landingOk ? 10000 : 0) + (clearNow ? 1600 : 0) + (avoidFood ? (ate ? -700 : 0) - dCenter * 55 : ((ate ? 1800 : 0) - dFood * 40)) + openArea * 14 - warnPen;
+        const warnPen = shrinkEdgePenalty(nx, ny, bm, shrinkDelta, shrinkSoon, shrinkTicks || 10, 26000);
+        const sc = (landingOk ? 12000 : 0) + (clearNow ? 1800 : 0) + (avoidFood ? (ate ? -700 : 0) - dCenter * 55 : ((ate ? 1800 : 0) - dFood * 40)) + openArea * 14 - warnPen;
         if (!best || sc > best.sc) best = { dir: cands[i], sc, nx, ny, openArea };
       }
       if (best) {
@@ -1330,7 +1364,7 @@
       return null;
     }
 
-    // Early/mid shield (> 4 ticks): in Survival when already well-fed (or escaping closing rim), steer inward cleanly
+    // Early/mid shield (> 6 ticks): in Survival when already well-fed (or escaping closing rim), steer inward cleanly
     const sprintGrid = new Uint8Array(cols * rows);
     stampBounds(sprintGrid, cols, rows, bounds, 1);
     const revX = hx - me.dir[0], revY = hy - me.dir[1];
@@ -1342,7 +1376,7 @@
         if (outOfBounds(nx, ny, cols, rows, bounds)) continue;
         const ate = foods.some(f => f.x === nx && f.y === ny);
         const dCenter = Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy);
-        const warnPen = (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta)) ? 260 : 0;
+        const warnPen = shrinkEdgePenalty(nx, ny, bm, shrinkDelta, shrinkSoon, shrinkTicks || 10, 20000);
         const sc = -dCenter * 25 - (avoidFood && ate ? 120 : 0) - warnPen;
         if (!best || sc > best.sc) best = { dir: cands[i], sc, nx, ny };
       }
@@ -1578,12 +1612,12 @@
       const i = activeSet[a];
       const p = players[i], h = heads[i];
       if (outOfBounds(h.x, h.y, cols, rows, bounds)) { dead[i] = 1; continue; }
-      if (p.invuln > dt) continue;
+      if (p.invuln > 0) continue;
       if (obsGrid[h.y * cols + h.x]) { dead[i] = 1; continue; }
       for (let j = 0; j < N; j++) {
         const q = players[j];
         if (!q.alive) continue;
-        if (j !== i && q.invuln > dt) continue;
+        if (j !== i && q.invuln > 0) continue;
         const end = bodyEnd(j);
         for (let b = 0; b < end; b++) {
           if (q.body[b].x === h.x && q.body[b].y === h.y) { dead[i] = 1; break; }
@@ -1594,10 +1628,10 @@
     // Simultaneous head-on check among active non-protected snakes
     for (let a = 0; a < activeSet.length; a++) {
       const i = activeSet[a];
-      if (dead[i] || players[i].invuln > dt) continue;
+      if (dead[i] || players[i].invuln > 0) continue;
       for (let b = a + 1; b < activeSet.length; b++) {
         const j = activeSet[b];
-        if (dead[j] || players[j].invuln > dt) continue;
+        if (dead[j] || players[j].invuln > 0) continue;
         if (heads[i].x === heads[j].x && heads[i].y === heads[j].y) {
           dead[i] = 1; dead[j] = 1;
           if (i === meIdx || j === meIdx) mHeadOn = true;
@@ -1852,21 +1886,31 @@
     scratch.ensure(cols * rows);
     const relMe = buildMultiReleaseGrid(cols, rows, players, meIdx, obstacles, stepMs, bounds, scratch.relMe, staticRel);
     const myTail = me.body[me.body.length - 1];
+    const tailIdx = myTail.y * cols + myTail.x;
     const myCap = Math.min(cols * rows, Math.max(me.body.length * 2 + 16, 90));
     const myFF = me.invuln > 350
       ? { count: myCap, reachedTarget: true }
-      : timeAwareFloodFill(cols, rows, mh.x, mh.y, relMe, myCap, myTail.y * cols + myTail.x, true);
+      : timeAwareFloodFill(cols, rows, mh.x, mh.y, relMe, myCap, tailIdx, true);
 
     let score = 0;
     const tightArena = isSurvival && bm.area <= 280;
     if (me.invuln <= 350) {
+      // Static open-component & tail-reachability check using relMe (0 = strictly open now): eliminates self-trapping coils!
+      const staticCap = Math.min(cols * rows, Math.max(me.body.length * 2 + 12, 64));
+      const staticFF = (isSurvival || me.body.length >= 12)
+        ? floodFill(cols, rows, mh.x, mh.y, relMe, staticCap, tailIdx, false, true)
+        : myFF;
       if (myFF.count < me.body.length && !myFF.reachedTarget) {
         score -= deathCost * 0.90 + (me.body.length - myFF.count) * 280;
+      } else if (!staticFF.reachedTarget && staticFF.count < Math.max(me.body.length * 1.15, 10)) {
+        // Static pocket smaller than body with no tail escape: heavily penalize entering a sealed coil!
+        score -= deathCost * (isSurvival ? 0.78 : 0.55) + (me.body.length * 1.15 - staticFF.count) * 260;
       } else if (myFF.count < Math.min(me.body.length * 1.35, 34) && !myFF.reachedTarget) {
-        score -= (isSurvival ? 2800 : 1400) + (34 - myFF.count) * (isSurvival ? 75 : 40);
+        score -= (isSurvival ? 3200 : 1400) + (34 - myFF.count) * (isSurvival ? 85 : 40);
       } else {
-        score += Math.min(myFF.count, 75) * (tightArena ? 24 : (isSurvival ? 10 : 2))
-          + (myFF.reachedTarget ? (tightArena ? 1350 : (isSurvival ? 420 : 45)) : 0);
+        score += Math.min(staticFF.count, 75) * (tightArena ? 28 : (isSurvival ? 12 : 2))
+          + (staticFF.reachedTarget ? (tightArena ? 4600 : (isSurvival ? 2200 : 140)) : 0)
+          + (myFF.reachedTarget ? (tightArena ? 900 : (isSurvival ? 350 : 45)) : 0);
       }
       let exits = 0;
       for (let k = 0; k < 4; k++) {
@@ -1874,10 +1918,12 @@
         if (!outOfBounds(ex, ey, cols, rows, bounds) && relMe[ey * cols + ex] <= 1) exits++;
       }
       if (exits === 0) score -= deathCost * 0.95;
-      else if (exits === 1 && myFF.count < 28 && !myFF.reachedTarget) score -= isSurvival ? 1200 : 280;
-      if (modeCtx && modeCtx.shrinkSoon && isWarningEdge(mh.x, mh.y, bm, modeCtx.shrinkDelta)) score -= 2200;
+      else if (exits === 1 && staticFF.count < 24 && !staticFF.reachedTarget) score -= isSurvival ? 2400 : 320;
+      if (modeCtx && modeCtx.shrinkSoon) {
+        score -= shrinkEdgePenalty(mh.x, mh.y, bm, modeCtx.shrinkDelta, true, modeCtx.shrinkTicks || 12, deathCost);
+      }
       if (pliesElapsed <= 1 && oppDangerAll && oppDangerAll[mIdx]) {
-        score -= isSurvival ? 650 : 240;
+        score -= isSurvival ? (me.body.length <= 3 ? 24000 : 4200) : 600;
       } else if (N >= 3) {
         if (isSurvival) {
           let close1 = 0;
@@ -1886,7 +1932,7 @@
             const oh = players[pi].body[0];
             if (manhattan(mh.x, mh.y, oh.x, oh.y) <= 1) close1++;
           }
-          if (close1 > 0) score -= close1 * 1050 + (close1 >= 2 ? (close1 - 1) * 550 : 0);
+          if (close1 > 0) score -= close1 * (me.body.length <= 3 ? 6500 : 1450) + (close1 >= 2 ? (close1 - 1) * 750 : 0);
         } else {
           for (let pi = 0; pi < N; pi++) {
             if (pi === meIdx || pi === threat0Idx || !players[pi].alive || players[pi].invuln > 350) continue;
@@ -1982,8 +2028,8 @@
       score += bestF * foodScale;
     }
 
-    // Center positioning: gentle in Timed, strong in Survival (especially as borders shrink!)
-    const centerW = isSurvival ? (tightArena || (modeCtx && modeCtx.shrinkSoon) ? 28 : 11) : 1.2;
+    // Center positioning: gentle in Timed, modest in Survival (never strong enough to spiral into a self-trap!)
+    const centerW = isSurvival ? ((modeCtx && modeCtx.shrinkSoon) ? 20 : (tightArena ? 7 : 5)) : 1.2;
     score -= (Math.abs(mh.x - bm.cx) + Math.abs(mh.y - bm.cy)) * centerW;
 
     if (!isSurvival && typeof timeLeft === 'number' && timeLeft < 10000) {
@@ -2095,8 +2141,8 @@
         legal.push({ dir: oDirs[k], prio: isSurvival ? Math.min(dMe * 0.9, dF) : Math.min(dMe * 1.15, dF) });
       }
       legal.sort((a, b) => a.prio - b.prio);
-      // Full 3-move search at depth>=2 when close or in 1v1 (no blind spot!), top-2 at depth=1 close combat
-      const keep = depth >= 2 ? ((!isFFA || oppDistNow <= 7) ? 3 : 2) : 2;
+      // Full 3-move search in close 1v1 (oppDist <= 4) and at depth >= 2 when close or 1v1
+      const keep = (oppDistNow <= 4 || (depth >= 2 && (!isFFA || oppDistNow <= 7))) ? 3 : 2;
       oppMoves = legal.length ? legal.slice(0, keep).map(x => x.dir) : [opp.dir];
     } else {
       oppMoves = [predictSmartOppDir(cols, rows, players, threat0Idx, foods, obsGrid, stepMs, null, bounds, modeCtx && modeCtx.shrinkSoon, modeCtx && modeCtx.shrinkDelta)];
@@ -2110,10 +2156,15 @@
 
       for (let j = 0; j < oppMoves.length; j++) {
         const sim = simulateApexStep(cols, rows, players, meIdx, threat0Idx, secIndices, md, oppMoves[j], foods, obsGrid, stepMs, bounds);
+        const meNextH = !sim.mDead ? sim.nextPlayers[meIdx].body[0] : null;
+        const shrinkKillMe = !!(meNextH && modeCtx && modeCtx.shrinkSoon && (pliesElapsed + 1) >= modeCtx.shrinkTicks && isWarningEdge(meNextH.x, meNextH.y, modeCtx.bm, modeCtx.shrinkDelta));
         let val;
         if (sim.mHeadOn) {
-          val = (killReward * (isFFA ? 0.45 : 0.72) - deathCost) * disc;
-        } else if (sim.mDead) {
+          const checkmate1v1 = isSurvival && modeCtx && modeCtx.livingN === 2 && me.body.length >= 4 && opp && opp.body.length <= 3;
+          val = checkmate1v1
+            ? (killReward * 1.15) * disc
+            : (isSurvival ? (killReward * 0.25 - deathCost * 1.05) : (killReward * (isFFA ? 0.45 : 0.72) - deathCost)) * disc;
+        } else if (sim.mDead || shrinkKillMe) {
           val = -deathCost * disc;
         } else if (sim.oDead) {
           const selfPen = postKillSelfPenalty(cols, rows, sim.nextPlayers, meIdx, obstacles, stepMs, bounds, deathCost, modeCtx ? modeCtx.staticRel : null);
@@ -2141,8 +2192,9 @@
   }
 
   function chooseMultiOptimal(state, meIdx, opts) {
-    const { cols, rows, players, foods, timeLeft, obstacles, stepMs, bounds, shrinkSoon, shrinkDelta, decaySoon, decayInterval, decayAmount, suddenDeath, mode } = state;
+    const { cols, rows, players, foods, timeLeft, obstacles, stepMs, bounds, shrinkSoon, shrinkDelta, shrinkLeft, decaySoon, decayInterval, decayAmount, suddenDeath, mode } = state;
     const dt = stepMs || 100;
+    const shrinkTicks = (shrinkSoon && typeof shrinkLeft === 'number' && shrinkLeft > 0) ? Math.ceil(shrinkLeft / dt) : (shrinkSoon ? 10 : 999);
     const me = players[meIdx];
     const N = players.length;
     const isSurvival = mode === 'survival';
@@ -2160,22 +2212,24 @@
 
     // Track closest alive opponents (primary threat + up to 2 nearby secondary opponents)
     const opps = [];
-    let oppMinLen = 999;
+    let oppMinLen = 999, oppMaxLen = 0;
     for (let i = 0; i < N; i++) {
       if (i === meIdx || !players[i].alive) continue;
       const d = manhattan(hx, hy, players[i].body[0].x, players[i].body[0].y);
-      if (players[i].body.length < oppMinLen) oppMinLen = players[i].body.length;
+      const l = players[i].body.length;
+      if (l < oppMinLen) oppMinLen = l;
+      if (l > oppMaxLen) oppMaxLen = l;
       opps.push({ idx: i, dist: d, invuln: players[i].invuln });
     }
     if (oppMinLen === 999) oppMinLen = 0;
     opps.sort((a, b) => a.dist - b.dist);
 
     const survFood = isSurvival
-      ? evalSurvivalFoodProfile(me.body.length, bm.area, decayInterval || 0, decayAmount || 1, decaySoon, !!suddenDeath, oppMinLen)
+      ? evalSurvivalFoodProfile(me.body.length, bm.area, decayInterval || 0, decayAmount || 1, decaySoon, !!suddenDeath, oppMinLen, oppMaxLen)
       : { safeLen: 999, foodScale: 1.0, eatBonus: 0, avoidFood: false, urgent: false };
 
     // 1) Safe-landing shield sprint (food rush when hungry/Timed, center/border-safe positioning when shielded in Survival)
-    const shieldRes = chooseShieldSprint(cols, rows, players, meIdx, foods, obstacles, dt, bounds, survFood.avoidFood, !!shrinkSoon, shrinkDelta);
+    const shieldRes = chooseShieldSprint(cols, rows, players, meIdx, foods, obstacles, dt, bounds, survFood.avoidFood, !!shrinkSoon, shrinkDelta, shrinkTicks);
     if (shieldRes) return shieldRes;
 
     const lethalMe = buildMultiLethal(cols, rows, players, meIdx, false, obstacles, bounds, scratch.lethalMe);
@@ -2248,13 +2302,13 @@
 
     let deathCost, killReward;
     if (isSurvival) {
-      // Length-as-Life economics: <=3 is 1-hit elimination, 4-7 drops to 1-hit lethal, 8-15 drops to 4-7, 16+ leaves 8+
+      // Length-as-Life economics: <=3 is 1-hit elimination (absolute survival priority), 4-7 drops to 1-hit lethal, 8-15 drops to 4-7, 16+ leaves 8+
       const myLen = me.body.length;
       const oppLen = threat0 ? threat0.body.length : 8;
       const ffaDeathMult = livingN >= 4 ? 1.25 : (livingN === 3 ? 1.12 : 1.0);
       const ffaKillMult = livingN >= 4 ? 0.72 : (livingN === 3 ? 0.86 : 1.0);
-      const baseDeath = myLen <= 3 ? 50000 : (myLen <= 7 ? 35000 : (myLen <= 15 ? 26000 : 21000));
-      const baseKill = oppLen <= 3 ? 34000 : (oppLen <= 7 ? 25000 : (19000 + Math.min(8000, Math.floor(oppLen / 2) * 350)));
+      const baseDeath = myLen <= 3 ? 95000 : (myLen <= 7 ? 44000 : (myLen <= 15 ? 30000 : 24000));
+      const baseKill = oppLen <= 3 ? 34000 : (oppLen <= 7 ? 24000 : (18000 + Math.min(7000, Math.floor(oppLen / 2) * 320)));
       deathCost = baseDeath * ffaDeathMult;
       killReward = baseKill * ffaKillMult;
     } else {
@@ -2263,7 +2317,7 @@
     }
 
     const modeCtx = {
-      isSurvival, isFFA, bm, shrinkSoon: !!shrinkSoon, shrinkDelta: shrinkDelta || null,
+      isSurvival, isFFA, livingN, bm, shrinkSoon: !!shrinkSoon, shrinkDelta: shrinkDelta || null, shrinkTicks,
       suddenDeath: !!suddenDeath, aliveCount: aliveN, staticRel,
       deathCost, killReward,
       foodScale: survFood.foodScale,
@@ -2297,10 +2351,16 @@
       const oppPool = oppLegal.length ? oppLegal : [threat0.dir];
 
       let alpha = -Infinity;
+      const curWarnDepthC = shrinkSoon ? warnEdgeDepth(hx, hy, bm, shrinkDelta) : 0;
       for (let i = 0; i < 3; i++) {
         const md = myDirs[i];
         const nx = hx + md[0], ny = hy + md[1];
         if (outOfBounds(nx, ny, cols, rows, bounds) || lethalMe[ny * cols + nx]) continue;
+        const shrinkKill1 = !!(shrinkSoon && shrinkTicks <= 1 && isWarningEdge(nx, ny, bm, shrinkDelta));
+        const shrinkStepPen = shrinkSoon
+          ? (shrinkEdgePenalty(nx, ny, bm, shrinkDelta, true, shrinkTicks, deathCost)
+             - (curWarnDepthC > 0 && warnEdgeDepth(nx, ny, bm, shrinkDelta) < curWarnDepthC ? 4500 : 0))
+          : 0;
 
         let worstVal = Infinity;
         let avgSum = 0;
@@ -2310,15 +2370,19 @@
           const sim1 = simulateApexStep(cols, rows, players, meIdx, threat0Idx, secIndices, md, oppPool[j], foods, obsGrid, dt, bounds);
           let val;
           if (sim1.mHeadOn) {
-            val = killReward * (isFFA ? 0.45 : 0.72) - deathCost;
-          } else if (sim1.mDead) {
+            const checkmate1v1 = isSurvival && livingN === 2 && me.body.length >= 4 && threat0 && threat0.body.length <= 3;
+            val = checkmate1v1
+              ? (killReward * 1.15)
+              : (isSurvival ? (killReward * 0.25 - deathCost * 1.05) : (killReward * (isFFA ? 0.45 : 0.72) - deathCost));
+            if (checkmate1v1) killLine = true;
+          } else if (sim1.mDead || shrinkKill1) {
             val = -deathCost;
           } else if (sim1.oDead) {
             const selfPen = postKillSelfPenalty(cols, rows, sim1.nextPlayers, meIdx, obstacles, dt, bounds, deathCost, staticRel);
-            val = killReward + (sim1.mAte ? eatValMe : 0) - selfPen;
-            if (selfPen === 0) killLine = true;
+            val = killReward + (sim1.mAte ? eatValMe : 0) - selfPen - shrinkStepPen;
+            if (selfPen === 0 && !shrinkKill1) killLine = true;
           } else {
-            const stepGain = (sim1.mAte ? eatValMe : 0) - (sim1.oAte ? eatValOpp : 0);
+            const stepGain = (sim1.mAte ? eatValMe : 0) - (sim1.oAte ? eatValOpp : 0) - shrinkStepPen;
             val = stepGain + searchApexTree(
               cols, rows, sim1.nextPlayers, meIdx, threat0Idx, secIndices,
               sim1.nextFoods, obstacles, obsGrid, dt,
@@ -2331,7 +2395,7 @@
         }
 
         const avgVal = avgSum / oppPool.length;
-        const moveScore = worstVal <= -5000 ? worstVal : (worstVal * 0.85 + avgVal * 0.15);
+        const moveScore = worstVal <= -1000 ? worstVal : (worstVal * 0.92 + avgVal * 0.08);
         if (!bestMove || moveScore > bestMove.score) {
           bestMove = { dir: md, score: moveScore, nx, ny, killLine };
           if (worstVal > alpha) alpha = worstVal;
@@ -2352,6 +2416,7 @@
       const endgameLead = !isSurvival && typeof timeLeft === 'number' && timeLeft < 10000 && me.body.length >= maxOppLen + 6;
       const endgameTrail = !isSurvival && typeof timeLeft === 'number' && timeLeft < 20000 && me.body.length <= maxOppLen;
       const tightArena = isSurvival && boardArea <= 280;
+      const curWarnDepth = shrinkSoon ? warnEdgeDepth(hx, hy, bm, shrinkDelta) : 0;
 
       for (let i = 0; i < 3; i++) {
         const md = myDirs[i];
@@ -2366,8 +2431,13 @@
         const nextBlockedOpp = buildOppBlockedGrid(cols, rows, sim.nextPlayers, meIdx, obstacles, bounds, scratch.nextBlockedOpp);
         const relMe = buildMultiReleaseGrid(cols, rows, sim.nextPlayers, meIdx, obstacles, dt, bounds, scratch.relMe, staticRel);
         const myTail = nextMe.body[nextMe.body.length - 1];
+        const tailIdx = myTail.y * cols + myTail.x;
         const cap = Math.min(cols * rows, Math.max(nextMe.body.length * 2 + 24, 140));
-        const myFF = timeAwareFloodFill(cols, rows, nx, ny, relMe, cap, myTail.y * cols + myTail.x, true);
+        const myFF = timeAwareFloodFill(cols, rows, nx, ny, relMe, cap, tailIdx, true);
+        // Static open-component & tail-reachability check (using relMe === 0): provably prevents self-trapping coils!
+        const staticFF = (isSurvival || nextMe.body.length >= 10)
+          ? floodFill(cols, rows, nx, ny, relMe, cap, tailIdx, false, true)
+          : myFF;
 
         const nextDirs = relDirs(md);
         let exits = 0, bestExit2 = 0;
@@ -2390,20 +2460,26 @@
         let score = 0;
         if (myFF.count < nextMe.body.length && !myFF.reachedTarget) {
           score -= deathCost * 0.92 + (nextMe.body.length - myFF.count) * 280;
+        } else if (!staticFF.reachedTarget && staticFF.count < Math.max(nextMe.body.length * 1.2, 12)) {
+          score -= deathCost * (isSurvival ? 0.80 : 0.58) + (nextMe.body.length * 1.2 - staticFF.count) * 280;
         } else if (myFF.count < Math.min(nextMe.body.length * 1.35, 36) && !myFF.reachedTarget) {
-          score -= (isSurvival ? 2400 : 1100) + (36 - myFF.count) * (isSurvival ? 60 : 25);
+          score -= (isSurvival ? 2800 : 1100) + (36 - myFF.count) * (isSurvival ? 70 : 25);
         } else {
-          score += (myFF.reachedTarget ? (tightArena ? 1500 : (isSurvival ? 480 : 55)) : 0)
-            + (isSurvival ? Math.min(myFF.count, 90) * (tightArena ? 28 : 8) : 0);
+          score += (staticFF.reachedTarget ? (tightArena || modeCtx.avoidFood ? 5400 : (isSurvival ? 2600 : 180)) : 0)
+            + (myFF.reachedTarget ? (tightArena ? 950 : (isSurvival ? 380 : 55)) : 0)
+            + (isSurvival ? Math.min(staticFF.count, 90) * (tightArena || modeCtx.avoidFood ? 34 : 11) : 0);
         }
         if (exits === 0) score -= deathCost;
         else if (exits === 1 && bestExit2 === 0) score -= deathCost * 0.88;
-        else if (exits === 1 && myFF.count < 26 && !myFF.reachedTarget) score -= isSurvival ? 1100 : 220;
-        if (oppDangerAll[ny * cols + nx]) score -= isSurvival ? 2800 : 1800;
+        else if (exits === 1 && staticFF.count < 24 && !staticFF.reachedTarget) score -= isSurvival ? 2200 : 280;
+        if (oppDangerAll[ny * cols + nx]) score -= isSurvival ? (me.body.length <= 3 ? 28000 : 7500) : 2200;
         if (oppConverge && oppConverge[ny * cols + nx] >= 2) {
-          score -= (oppConverge[ny * cols + nx] - 1) * 1400;
+          score -= (oppConverge[ny * cols + nx] - 1) * 1800;
         }
-        if (shrinkSoon && isWarningEdge(nx, ny, bm, shrinkDelta)) score -= 2400;
+        if (shrinkSoon) {
+          score -= shrinkEdgePenalty(nx, ny, bm, shrinkDelta, true, shrinkTicks, deathCost);
+          if (curWarnDepth > 0 && warnEdgeDepth(nx, ny, bm, shrinkDelta) < curWarnDepth) score += 4500;
+        }
         if (threat0 && threat0.alive && threatDist <= 7 && me.invuln <= dt * 2 && onLiveWall(nx, ny, bm)) {
           const oh = threat0.body[0];
           const dCenterMe = Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy);
@@ -2446,10 +2522,13 @@
           }
           if (modeCtx.avoidFood) {
             if (sim.mAte) score += modeCtx.eatBonus;
+            // In Space coil, keep a clean tail-chasing orbit instead of spiraling inward onto a single center cell!
+            const dTail = manhattan(nx, ny, myTail.x, myTail.y);
+            if (staticFF.reachedTarget) score -= dTail * 18;
           } else {
             score += ((sim.mAte ? FOOD_PTS : 0) + GAMMA * (tour.bestVal + tour.secondarySum)) * modeCtx.foodScale;
           }
-          score -= (Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy)) * (tightArena || shrinkSoon ? 32 : (modeCtx.avoidFood ? 14 : 4));
+          score -= (Math.abs(nx - bm.cx) + Math.abs(ny - bm.cy)) * (shrinkSoon ? 22 : (tightArena ? 6 : (modeCtx.avoidFood ? 4 : 4)));
         } else {
           const foodW = endgameLead ? 0.65 : (endgameTrail ? 1.25 : 1.0);
           if (N === 2) {
@@ -3053,7 +3132,7 @@
         if (!p.alive) return null;
         const res = chooseMulti(engineIds[i], {
           cols: c, rows: r, players, foods, obstacles, timeLeft: 999999, stepMs: dt,
-          bounds, shrinkSoon, shrinkDelta, decaySoon,
+          bounds, shrinkSoon, shrinkDelta, shrinkLeft: canShrink() ? shrinkLeft : 0, decaySoon,
           decayInterval: dc ? dc.interval : 0, decayAmount: dc ? dc.amount : 0, suddenDeath: sdStart >= 0, mode: 'survival'
         }, i, null);
         p.dir = res.dir;
